@@ -79,3 +79,22 @@ jobs:
         run: npm install --global npm@${NPM_VERSION}
       - name: Install and report exact Pi pair from the packed package
         run: node scripts/run-compatibility-matrix.js "${{ matrix.pi-version }}"
+
+  # Stable required check for the `main: required CI` ruleset. The matrix job
+  # names above follow compatibility/pi-versions.json; this one never changes.
+  pi-compatibility:
+    name: Pi compatibility
+    needs: compatibility
+    # Always run: a required check whose job is skipped counts as passing, so
+    # this job must report failure itself when the matrix fails, is skipped
+    # (policy failed), or is cancelled.
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every exact Pi boundary job to pass
+        env:
+          MATRIX_RESULT: ${{ needs.compatibility.result }}
+        run: |
+          echo "Pi compatibility matrix result: $MATRIX_RESULT"
+          test "$MATRIX_RESULT" = "success"
