@@ -8,6 +8,7 @@ import {
   MAX_XAI_INLINE_IMAGE_INPUT_COUNT,
   MAX_XAI_INLINE_IMAGE_PAYLOAD_MAX_DEPTH,
 } from "../../extensions/xai/images";
+import { gifHeaderBytes, tinyPngBytes, webpHeaderBytes, webpVp8Chunk } from "../fixtures/images";
 
 function urls(value: any) {
   const result: string[] = [];
@@ -67,6 +68,36 @@ describe("inline image compaction", () => {
     await expect(
       compactXaiInlineImages({ input: [{ content: [{ type: "input_image", image_url: webp }] }] }, 10),
     ).rejects.toThrow(/could not be compacted/);
+  });
+  it("fits a batch of photo WebPs to the transport budget like JPEG inputs", { timeout: 60_000 }, async () => {
+    // 1672x941 photo; each lossless PNG intermediate is ~1.75 MiB, so 15 of them
+    // overran the 24 MiB input cap when every image was fitted to the whole budget.
+    const webp = `data:image/webp;base64,${(await readFile("tests/fixtures/preview.webp")).toString("base64")}`;
+    const budget = 3 * 1024 * 1024;
+    const result = urls(
+      await compactXaiInlineImages({
+        input: [{ content: Array.from({ length: 15 }, () => ({ type: "input_image", image_url: webp })) }],
+      }, budget),
+    );
+    expect(result).toHaveLength(15);
+    const total = result.reduce((sum, value) => sum + value.split(",")[1].length, 0);
+    expect(total).toBeLessThanOrEqual(budget);
+    for (const value of result) expect(value).toMatch(/^data:image\/(png|jpeg);base64,/);
+  });
+  it("rejects oversized or mislabelled WebP and GIF headers before decoding", async () => {
+    const payload = (mimeType: string, bytes: Buffer) => ({
+      input: [{ content: [{ type: "input_image", image_url: `data:${mimeType};base64,${bytes.toString("base64")}` }] }],
+    });
+    // 16383x16383 declared by a 30-byte header would decode to ~1 GiB of RGBA.
+    await expect(compactXaiInlineImages(payload("image/webp", webpHeaderBytes(webpVp8Chunk(16383, 16383))))).rejects.toThrow(
+      "xAI inline image payload contains an image that exceeds the safe pixel limit",
+    );
+    await expect(compactXaiInlineImages(payload("image/gif", gifHeaderBytes({ width: 65535, height: 65535 })))).rejects.toThrow(
+      "xAI inline image payload contains an image that exceeds the safe pixel limit",
+    );
+    await expect(compactXaiInlineImages(payload("image/webp", tinyPngBytes()))).rejects.toThrow(
+      "xAI inline image payload contains an invalid or unsupported image data URL",
+    );
   });
   it("obeys aggregate byte and dimension bounds", async () => {
     const base64 = (await readFile("preview.jpeg")).toString("base64");

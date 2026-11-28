@@ -1,8 +1,13 @@
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertToPng, resizeImage } from "@earendil-works/pi-coding-agent";
-import { MEDIA_MAX_DATA_URL_CHARS } from "./media/constants";
+import { MEDIA_MAX_DATA_URL_CHARS, MEDIA_MAX_SOURCE_PIXELS } from "./media/constants";
 import { toImageDataUrl } from "./media/data-url";
+import {
+  IMAGE_DECODED_PIXEL_LIMIT_ERROR,
+  inspectTranscodableImageBytes,
+  type TranscodableImageMimeType,
+} from "./media/image-info";
 import { readBoundedWorkspaceImageFileSync } from "./media/paths";
 import type { SupportedImageMimeType } from "./media/types";
 
@@ -117,6 +122,13 @@ function inlineImageInputCountError(): Error {
   return new Error("xAI inline image payload contains too many inline images");
 }
 
+function inlineImagePixelLimitError(): Error {
+  return new Error("xAI inline image payload contains an image that exceeds the safe pixel limit");
+}
+
+const INLINE_IMAGE_INVALID_DATA_URL_MESSAGE =
+  "xAI inline image payload contains an invalid or unsupported image data URL";
+
 function inlineImageStructureError(): Error {
   return new Error("xAI inline image payload exceeds the safe structure budget");
 }
@@ -138,7 +150,7 @@ function parseInlineImageDataUrl(
 
   const match = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i.exec(value);
   if (!match) {
-    throw new Error("xAI inline image payload contains an invalid or unsupported image data URL");
+    throw new Error(INLINE_IMAGE_INVALID_DATA_URL_MESSAGE);
   }
 
   // Bound the raw base64 region before allocating a whitespace-normalized copy.
@@ -232,6 +244,8 @@ function allocateInlineImageBudgets(references: InlineImageReference[], maxBase6
 /**
  * Compact inline PNG/JPEG inputs to a safe aggregate xAI transport budget.
  *
+ * WebP/GIF inputs are header-checked against the decoded-pixel limit, then
+ * transcoded and fitted to an equal budget share before allocation.
  * Input-side size/count/structure caps reject hostile payloads before decode.
  * Small images keep their original allocation while oversized images share the
  * remaining budget. Processing is sequential to cap peak decoded-image memory.
@@ -253,24 +267,43 @@ export async function compactXaiInlineImages(
   const clonedPayload = clonePayloadAndCollectInlineImages(payload, state);
   if (state.references.length === 0) return clonedPayload;
 
-  for (const reference of state.references) {
-    if (reference.mimeType === "image/png" || reference.mimeType === "image/jpeg") continue;
+  const transcodable = state.references.filter(
+    (reference) => reference.mimeType === "image/webp" || reference.mimeType === "image/gif",
+  );
+  // Check every WebP/GIF header before decoding any of them: Pi's PNG conversion
+  // runs on the main thread, and a tiny lossy file can declare a huge canvas.
+  for (const reference of transcodable) {
+    try {
+      inspectTranscodableImageBytes(
+        Buffer.from(reference.base64, "base64"),
+        reference.mimeType as TranscodableImageMimeType,
+        { maxPixels: MEDIA_MAX_SOURCE_PIXELS },
+      );
+    } catch (error) {
+      throw error instanceof Error && error.message === IMAGE_DECODED_PIXEL_LIMIT_ERROR
+        ? inlineImagePixelLimitError()
+        : new Error(INLINE_IMAGE_INVALID_DATA_URL_MESSAGE);
+    }
+  }
+
+  // Each converted image gets an equal share of the transport budget. Fitting to
+  // the whole budget kept full-size lossless PNGs (often 10x+ their WebP size)
+  // and let a batch of small WebPs exhaust memory. With every share at or below
+  // the allocator's fair share, the final pass keeps these bytes unchanged.
+  const transcodeShare = Math.floor(Math.floor(maxBase64Bytes) / state.references.length);
+  for (const reference of transcodable) {
     // xAI accepts only PNG/JPEG input images; transcode before budgets are allocated.
     const png = await convertToPng(reference.base64, reference.mimeType);
     if (!png) throw new Error("xAI inline image payload contains an image that could not be converted to PNG");
-    // Fit each intermediate to the whole transport budget at once so a batch of
-    // small WebPs cannot expand into hundreds of MiB of retained full-size PNGs.
     const fitted = await resizeImage(Buffer.from(png.data, "base64"), png.mimeType, {
       maxWidth: MAX_XAI_IMAGE_DIMENSION,
       maxHeight: MAX_XAI_IMAGE_DIMENSION,
-      maxBytes: Math.floor(maxBase64Bytes) + 1,
+      maxBytes: transcodeShare + 1,
       jpegQuality: XAI_JPEG_QUALITY,
     }).catch(() => null);
-    if (!fitted || fitted.data.length > maxBase64Bytes) {
+    if (!fitted || fitted.data.length > transcodeShare) {
       throw new Error("xAI inline image payload exceeds the safe transport budget and could not be compacted");
     }
-    state.aggregateEncoded += fitted.data.length - reference.encodedSize;
-    if (state.aggregateEncoded > MAX_XAI_INLINE_IMAGE_INPUT_AGGREGATE_BASE64_CHARS) throw inlineImageInputSizeError();
     reference.base64 = fitted.data;
     reference.mimeType = fitted.mimeType;
     reference.encodedSize = fitted.data.length;

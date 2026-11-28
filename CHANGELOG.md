@@ -10,7 +10,7 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 
 - Fix a refreshed xAI catalog being ignored by hosts that share one provider registry across sessions, such as PI WEB. Every catalog re-registration now reuses the same `streamSimple` callback, so the host sees a models-only update. Before, a host that started while the OAuth token was expired stayed on the Grok 4.6 fallback, and enabled models such as `xai-auth/grok-4.7` matched nothing.
 - Local inline-image errors (too many images, input size limit, could not be compacted) now reach the user in clear text instead of the masked `xAI API error: Responses failed`. They are fixed package strings and never contain payload or upstream text.
-- WebP and GIF image inputs (for example from Pi's `read` tool) no longer fail locally as `xAI API error: Responses failed`. They are transcoded to PNG before the inline transport budget is allocated, then compacted like any PNG.
+- WebP and GIF image inputs (for example from Pi's `read` tool) no longer fail locally as `xAI API error: Responses failed`. Their headers are checked first: the container and first-frame dimensions must fit the 12-megapixel decode limit and the leading bytes must match the declared type, so a tiny file declaring a huge canvas is rejected before any decoding. They are then transcoded and fitted to an equal share of the inline transport budget, so a batch of WebPs compacts like the same images as JPEG instead of exhausting the input size limit.
 
 ### Changed
 
