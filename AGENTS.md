@@ -6,7 +6,7 @@
 
 pi-xai-oauth is a pi-package that registers the optional xAI OAuth provider (`xai-auth`) and the authenticated account's OAuth-visible Grok model catalog, including Grok 4.7 when entitled, with Grok 4.6 retained as the curated offline fallback. Opt-in network tools and `/xai-usage` also work with Pi's built-in `xai` SuperGrok/X Premium chat provider; setup seeds `defaultProvider: xai` only when unset and never overwrites an existing provider choice.
 
-Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `extensions/xai/catalog.ts` → provider registration in `extensions/xai-oauth.ts` → browser PKCE or bounded device authorization in `extensions/xai/oauth.ts` / `extensions/xai/device-auth.ts` → pinned browser OIDC/JWKS validation in `extensions/xai/oidc.ts` → streaming via xAI API helpers in `extensions/xai/responses.ts`; explicit revision-pinned subscription usage lives in `extensions/xai/usage.ts`; Grok voice dictation and the opt-in TTS/STT tools live in `extensions/xai/voice/`.
+Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `extensions/xai/catalog/` → provider registration in `extensions/xai-oauth.ts` → browser PKCE or bounded device authorization in `extensions/xai/oauth.ts` / `extensions/xai/device-auth.ts` → pinned browser OIDC/JWKS validation in `extensions/xai/oidc.ts` → streaming via xAI API helpers in `extensions/xai/responses/`; explicit revision-pinned subscription usage lives in `extensions/xai/usage.ts`; Grok voice dictation and the opt-in TTS/STT tools live in `extensions/xai/voice/`.
 
 ## Key Commands (Exact, Copy-Paste Ready)
 
@@ -56,6 +56,8 @@ Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `ext
 - Send Grok voice audio and text only to the pinned `wss://api.x.ai/v1/stt`, `https://api.x.ai/v1/stt`, and `https://api.x.ai/v1/tts` routes with the OAuth (or built-in `xai` API-key) bearer; keep dictation audio in memory, stream it only in explicitly started live mode, upload clip-mode audio only after the user chooses to transcribe, never upload silent clips, and check credentials before opening the microphone
 - Keep `/xai-talk` on the pinned `wss://api.x.ai/v1/realtime` route with the bearer only on the handshake; stream microphone audio without retaining it, default to half-duplex, expose no tools to the voice model, and send Pi session text only on the explicit `context` opt-in
 - Spawn microphone recorders and audio players only from the fixed per-platform candidate lists with `shell: false`, bounded capture, and guaranteed kill on stop, cancel, reset, and process exit
+- Check every WebP/GIF inline image with `inspectTranscodableImageBytes` (`extensions/xai/media/image-info.ts`) before calling Pi's `convertToPng`, which decodes on the main thread: the leading bytes must match the declared type, and the container and first-frame dimensions must fit `MEDIA_MAX_SOURCE_PIXELS`. Fit each converted image to an equal share of the inline transport budget
+- Keep local inline-image errors as fixed `xAI inline image payload …` strings that match `SAFE_INLINE_IMAGE_ERROR_PATTERN` in `extensions/xai/responses/assistant-stream.ts`, so they reach the user unmasked; never put payload, path, or upstream text in them
 
 **MUST NOT:**
 
@@ -82,7 +84,7 @@ pi-xai-oauth/
 ├── extensions/
 │   ├── xai-oauth.ts      # Thin entrypoint: provider registration + tool orchestration
 │   └── xai/              # Focused implementation modules
-│       ├── catalog.ts    # Authenticated catalog normalization + atomic token-free cache
+│       ├── catalog/      # Authenticated catalog selection (index.ts), codec, atomic token-free cache
 │       ├── constants.ts  # URLs, defaults, OAuth/catalog constants
 │       ├── models.ts     # Curated fallback/known metadata + compatibility helpers
 │       ├── oauth.ts      # Browser/device selection, PKCE login, refresh, callback helpers
@@ -90,14 +92,21 @@ pi-xai-oauth/
 │       ├── device-auth.ts # Pinned device initiation + bounded cancellable polling
 │       ├── oidc.ts       # Pinned browser discovery/JWKS + ID-token validation
 │       ├── auth.ts       # Credential reuse + token resolution helpers
-│       ├── payload.ts    # Responses payload normalization
-│       ├── responses.ts  # xAI request/stream helpers
+│       ├── abort.ts      # Shared AbortSignal and timeout helpers
+│       ├── bounded-body.ts # Deadline- and size-bounded response reads
+│       ├── text.ts       # Responses text and safe error/status extraction
+│       ├── pi-host.ts    # Narrow structural views of Pi host surfaces (valid across the peer range)
+│       ├── responses/    # xAI request/stream helpers (index.ts), payload + vision-input normalization, stream/redirect mechanics
 │       ├── routing.ts    # Credential-aware Responses/Images endpoint routing
 │       ├── wire.ts       # Route-aware headers, scrubbing, identity, safe errors
+│       ├── images.ts     # Image-input normalization + inline transport budgets
 │       ├── image-edit.ts # Bounded pinned image-edit orchestration
+│       ├── image-to-video.ts # Image-to-video create/poll orchestration
+│       ├── video-download.ts # DNS/IP-pinned MP4 download
+│       ├── vision-routing.ts # Opt-in vision routing for text-only entitlements
 │       ├── media/        # Reusable strict media/path/compression/storage primitives
 │       ├── usage.ts      # Explicit bounded identity-first subscription usage command/status
-│       ├── voice/        # /xai-voice dictation, recorder walk, pinned TTS/STT clients, audio sniffing
+│       ├── voice/        # /xai-voice dictation, /xai-talk, shared overlay/editor helpers (tui.ts), recorder walk, pinned TTS/STT clients, audio sniffing
 │       └── tools/        # Custom xAI tools + collision-free Grok-native adapters
 ├── compatibility/
 │   ├── pi-versions.json # Peer range plus exact minimum/latest matrix policy
@@ -138,6 +147,7 @@ Start any task by reading:
 ## Style & Quality Rules
 
 - Use TypeScript strict mode
+- Prefer Pi's own types where they exist at the minimum supported Pi (e.g. `pi.on` handlers get `ExtensionContext`); otherwise type against `extensions/xai/pi-host.ts` views and keep any cast at the registration boundary
 - This repository runs no formatter or linter; `npm run typecheck` is the static gate. `.pi-lens.json` disables pi-lens format/autofix mutations because its defaults reflow files to a narrower width than the checked-in style, which buries real changes in unrelated churn. Do not commit whole-file reformatting, and do not adopt a formatter as a drive-by change
 - Prefer async/await for OAuth and API calls
 - Add JSDoc for all exported functions

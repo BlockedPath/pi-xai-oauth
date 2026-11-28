@@ -3,14 +3,13 @@ import {
   internalizeGrokNativeToolCalls,
   type GrokNativeToolRoutes,
   XAI_PAYLOAD_CANONICALIZATION_ERROR,
-} from "../payload";
+} from "./payload";
 import {
   XAI_VISION_DESCRIPTION_ERROR,
   XAI_VISION_ROUTING_INVALIDATED_ERROR,
 } from "../vision-routing";
 import {
   safeXaiTransportErrorMessage,
-  XAI_ENCRYPTED_CONTENT_MISMATCH_MESSAGE,
 } from "../wire";
 
 export interface AssistantStreamEvent {

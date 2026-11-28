@@ -7,14 +7,14 @@ import type {
 } from "@earendil-works/pi-ai";
 import * as piAiCompat from "@earendil-works/pi-ai/compat";
 import { randomUUID } from "crypto";
-import { readBoundedResponseText } from "./bounded-body";
-import { compactXaiInlineImages } from "./images";
+import { readBoundedResponseText } from "../bounded-body";
+import { compactXaiInlineImages } from "../images";
 import {
   getXaiRuntimeModel,
   isAuthenticatedXaiInputProvenance,
   normalizedXaiModelId,
   xaiModelForRequest,
-} from "./models";
+} from "../models";
 import {
   applyXaiOAuthResponsesPolicy,
   canonicalizeXaiResponsesPayload,
@@ -32,24 +32,24 @@ import {
   streamErrorMessage,
   type AssistantStreamEvent,
   XAI_PAYLOAD_MODEL_ERROR,
-} from "./responses-refactor/assistant-stream";
-import { acquireXaiRedirectGuard } from "./responses-refactor/redirect-guard";
-import { resolveXaiRoute, type XaiCredential } from "./routing";
-import { extractStrictResponsesText } from "./text";
+} from "./assistant-stream";
+import { acquireXaiRedirectGuard } from "./redirect-guard";
+import { resolveXaiRoute, type XaiCredential } from "../routing";
+import { extractStrictResponsesText } from "../text";
 import {
   buildXaiVisionDescriptionPayload,
   replaceXaiPayloadImagesWithDescription,
   XAI_VISION_DESCRIPTION_ERROR,
   XAI_VISION_ROUTING_INVALIDATED_ERROR,
   type XaiVisionRoutingController,
-} from "./vision-routing";
+} from "../vision-routing";
 import {
   scrubXaiReservedHeaders,
   XAI_ENCRYPTED_CONTENT_MISMATCH_MESSAGE,
   xaiHttpErrorFromResponse,
   xaiJsonPostHeaders,
   xaiProxyRequestHeaders,
-} from "./wire";
+} from "../wire";
 
 const streamSimpleOpenAIResponses = piAiCompat.openAIResponsesApi().streamSimple;
 type DelegateContext = Parameters<typeof streamSimpleOpenAIResponses>[1];

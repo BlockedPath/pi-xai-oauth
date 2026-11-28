@@ -1,28 +1,28 @@
-import { composeTimeoutSignal } from "./abort";
-import { readBoundedResponseText } from "./bounded-body";
+import { composeTimeoutSignal } from "../abort";
+import { readBoundedResponseText } from "../bounded-body";
 import {
   commitXaiCatalogCache,
   defaultXaiCatalogCachePath,
   invalidateXaiCatalogCache,
   readXaiCatalogCache,
   XaiCatalogCancelledError,
-} from "./catalog/cache";
+} from "./cache";
 import {
   normalizeXaiCatalogPayload,
   XaiCatalogValidationError,
-} from "./catalog/model-codec";
+} from "./model-codec";
 import {
   XAI_CLI_MODELS_URL,
   XAI_MODEL_CATALOG_FRESH_TTL_MS,
   XAI_MODEL_CATALOG_MAX_BYTES,
   XAI_MODEL_CATALOG_TIMEOUT_MS,
-} from "./constants";
+} from "../constants";
 import {
   cloneXaiCatalogModels,
   CURATED_FALLBACK_MODELS,
   type XaiCatalogModel,
-} from "./models";
-import { xaiCatalogHeaders } from "./wire";
+} from "../models";
+import { xaiCatalogHeaders } from "../wire";
 
 export {
   defaultXaiCatalogCachePath,

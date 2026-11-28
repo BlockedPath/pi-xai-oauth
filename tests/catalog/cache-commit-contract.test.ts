@@ -70,7 +70,7 @@ let temp: Awaited<ReturnType<typeof createTempDir>>;
 beforeEach(async () => {
   ioFailures.renameCache = false;
   ioFailures.unlinkCache = false;
-  temp = await createTempDir("pi-xai-catalog-refactor-");
+  temp = await createTempDir("pi-xai-catalog-commit-");
 });
 
 afterEach(async () => {
