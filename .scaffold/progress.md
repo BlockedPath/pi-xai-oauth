@@ -4,7 +4,7 @@
 
 - [x] Reviewed the pi-ai and pi-coding-agent changelogs for 1.6.0 and 1.6.1. 1.6.0's breaking change (component `render()` returns `readonly string[]`, `Container` caches its array) is a no-op here: the `/xai-tools` and voice overlays build fresh arrays and never subclass `Container` or mutate Pi output. 1.6.1's removed `showCacheMissNotices`/`SettingsManager` accessors are unused. Every Pi value import is unchanged (`openAIResponsesApi`, optional `normalizeContext`, the read/write/bash/ls tool definitions, `convertToPng`, `resizeImage`, `getAgentDir`), extension tools omit `constrainedSampling` (1.6.0 strict fallback irrelevant), and neither release touches built-in `xai` thinking levels.
 - [x] Clean packed candidate runs passed at 1.6.0 and 1.6.1 (1126 passed / 1 skipped, loader, CLI update dispatch, e2e 7/7, typecheck).
-- [x] Scope deviation: the CI `policy` registry gate requires `latest` to be the newest published release inside the range, and 1.6.1 was already out, so the range is `>=1.0.0 <1.7.0` with `latest` 1.6.1 and upper sentinel 1.7.0 (not `latest` 1.6.0). Lockfile regenerated with npm 11.6.2; only Pi packages and their transitive deps (`openai`, `@google/genai`, `undici`, `ws`) move.
+- [x] Scope deviation: the CI `policy` registry gate requires `latest` to be the newest published release inside the range, and 1.6.1 was already out, so the range is `>=1.0.0 <1.7.0` with `latest` 1.6.1 and upper sentinel 1.7.0 (not `latest` 1.6.0). The lockfile is main's lock with a lock-only update (`npm install --package-lock-only --strict-peer-deps`, npm 12.2.3) and is validated with CI's `npx npm@11.6.2 ci --strict-peer-deps --dry-run`. Only Pi packages and their transitive deps (`openai`, `@google/genai`, `undici`, `ws`) move. The first push regenerated it with npm 11.6.2 on macOS, which dropped `@emnapi/core` and `@emnapi/runtime` (deps of the wasm32-wasi rolldown binding), so CI's `npm ci` rejected it. The branch merges `main` (`cb2abb8`, `ai` 7.0.181) instead of force-pushing.
 - [x] Local gates on the widened tree: `npm test` (73 files / 1131 tests, loader, CLI on Pi 1.6.1), `npm run typecheck`, `npm run compatibility:check` (registry accepts exact 1.6.1; strict installs reject 0.79.10, 0.85.0, 0.88.0, 0.99.0, and the 1.7.0 sentinel; GitHub mirror parity), and `npm run compatibility:boundaries` with npm 11.6.2: Pi 0.80.1 (1127 passed, 4 skips) and Pi 1.6.1 (1130 passed, 1 skip), e2e 7/7 and typecheck at both.
 - [ ] Follow-up: Pi 1.7.0 (published 2026-11-27) is the new upper sentinel and needs its own review.
 
@@ -89,6 +89,7 @@
 ## Notes
 
 - Local npm 10.9.4 crashes in arborist (`edgesOut`) during the packed boundary install; run boundaries with CI's npm 11.6.2 via `npm_execpath`.
+- npm 11.6.2 on macOS prunes `@emnapi/core` and `@emnapi/runtime` from the lockfile (even with `--package-lock-only`), but its own `npm ci` on Linux and macOS then reports them missing. Before pushing a lockfile, run `npx npm@11.6.2 ci --strict-peer-deps --dry-run`; if it fails, update main's lock lock-only with a newer npm and re-check.
 - Live microphone capture and live xAI voice requests were not exercised (no audio device or credentials in the container).
 
 ## Follow-ups
