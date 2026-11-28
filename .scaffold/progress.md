@@ -1,3 +1,11 @@
+# Execution Progress — v1.7.4 release with Pi 1.7 support
+
+**Branch:** `claude/release-1-7-4` (from `main` @ 0cf5918)
+
+- [x] User asked to close #290, review Pi 1.7.0, and release ("All of them"). #290 was already closed when checked. Pi 1.7.0 changelogs reviewed: its one breaking change removes Pi's install telemetry (`/api/report-install`, `enableInstallTelemetry`, `PI_TELEMETRY`), unused here; `PI_CODING_AGENT_DIR` (loader, CLI, e2e harnesses) still works beside the new `--agent-dir`; no built-in `xai` thinking-level changes. Clean packed candidate passed (1130 passed / 1 skipped, loader, CLI on Pi 1.7.0, e2e 7/7, typecheck).
+- [x] Range `>=1.0.0 <1.8.0`, `latest` 1.7.0, upper sentinel 1.8.0; package version 1.7.4; CHANGELOG Unreleased dated as `1.7.4 - 2026-11-28` (UTC publication date); README banner, compatibility, and Updating sections. Lockfile: main's lock plus a lock-only update (npm 12.2.3), validated with `npx npm@11.6.2 ci --strict-peer-deps --dry-run`; only the root version and Pi packages move.
+- [ ] After merge: tag `v1.7.4` on main and publish the GitHub Release (`publish.yml` runs on `release: published` and publishes npmjs plus the GitHub Packages mirror).
+
 # Execution Progress — Pi 1.6 support (supersedes Dependabot #290)
 
 **Branch:** `claude/pi-1-6-0-support-20c009` (from `main` @ 1383e1e)
