@@ -127,6 +127,15 @@ describe("WebP and GIF header inspection before transcoding", () => {
     ).toThrow(/decoded-pixel/);
   });
 
+  it("walks large GIF extensions instead of capping their sub-block count", () => {
+    // A 5000-sub-block comment (like an Adobe XMP packet) before the first frame still decodes in Photon.
+    const gif89 = Buffer.from(realGif);
+    gif89.write("GIF89a", 0, "ascii");
+    const comment = Buffer.concat([Buffer.from([0x21, 0xfe]), ...Array.from({ length: 5000 }, () => Buffer.from([0x01, 0x41])), Buffer.from([0x00])]);
+    const spliced = Buffer.concat([gif89.subarray(0, 25), comment, gif89.subarray(25)]);
+    expect(inspectTranscodableImageBytes(spliced, "image/gif", limits)).toEqual({ mimeType: "image/gif", width: 8, height: 8 });
+  });
+
   it("rejects mislabelled, truncated, and malformed containers before decoding", () => {
     const cases: Array<[Buffer, "image/webp" | "image/gif", RegExp]> = [
       [Buffer.alloc(0), "image/webp", /no data/],

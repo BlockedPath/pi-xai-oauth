@@ -186,12 +186,10 @@ function inspectGif(bytes: Buffer): Array<{ width: number; height: number }> | u
     }
     if (introducer !== 0x21 || offset + 2 > bytes.length) break;
     // Extension: label byte, then data sub-blocks terminated by a zero length.
+    // Each sub-block advances at least one byte, so the walk is bounded by the
+    // already size-capped input; large comment/XMP/ICC extensions stay valid.
     offset += 2;
-    let blocks = 0;
-    while (offset < bytes.length && bytes[offset] !== 0) {
-      if (++blocks > MAX_TRANSCODABLE_HEADER_STEPS) throw new Error("GIF image has too many extension blocks.");
-      offset += bytes[offset] + 1;
-    }
+    while (offset < bytes.length && bytes[offset] !== 0) offset += bytes[offset] + 1;
     offset += 1;
   }
   throw new Error("GIF image has no supported image frame.");
