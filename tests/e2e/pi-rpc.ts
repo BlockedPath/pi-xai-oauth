@@ -48,7 +48,8 @@ function isNotification(record: unknown): record is PiNotification & { type: str
 
 /** `test` with a fresh credential-free Pi RPC session per test, torn down even on failure. */
 export const test = base.extend<{ pi: PiRpcSession }>({
-  pi: async (_fixtures, use) => {
+  // e2e 0.24 sets up only the fixtures named in this destructuring; `pi` needs none.
+  pi: async ({}, use) => {
     const home = await mkdtemp(join(tmpdir(), "pi-xai-e2e-"));
     const records: unknown[] = [];
     const client = new RpcClient({
