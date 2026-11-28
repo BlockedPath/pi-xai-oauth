@@ -13,6 +13,7 @@ import {
 } from "../../extensions/xai/responses";
 import { XAI_PAYLOAD_CANONICALIZATION_ERROR } from "../../extensions/xai/payload";
 import { jsonResponse, requestBody } from "../fixtures/http";
+import { webpHeaderBytes, webpVp8Chunk } from "../fixtures/images";
 import { TEST_MODEL } from "../fixtures/models";
 let requests: any[];
 let oversized: string;
@@ -159,6 +160,23 @@ describe("Responses image preparation", () => {
     );
     const result = await stream.result();
     expect(result.errorMessage).toBe("xAI inline image payload contains too many inline images");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("reports an oversized WebP header in clear text before decode or fetch", async () => {
+    const bomb = webpHeaderBytes(webpVp8Chunk(16383, 16383)).toString("base64");
+    const stream = streamSimpleXaiResponses(
+      TEST_MODEL,
+      { messages: [{ role: "user", content: "hello", timestamp: Date.now() }] } as any,
+      {
+        apiKey: "oauth-token",
+        onPayload(payload: any) {
+          payload.input = [{ role: "user", content: [{ type: "input_image", image_url: `data:image/webp;base64,${bomb}` }] }];
+        },
+      } as any,
+    );
+    const result = await stream.result();
+    expect(result.errorMessage).toBe("xAI inline image payload contains an image that exceeds the safe pixel limit");
     expect(requests).toHaveLength(0);
   });
 
