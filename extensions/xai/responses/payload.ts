@@ -1,8 +1,8 @@
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { XAI_GROK_NATIVE_TOOL_NAME_MAP } from "./constants";
-import { grokSupportsReasoningEffort, isGrokCliCompatibilityModel } from "./models";
-import { normalizeXaiResponsesInput } from "./payload-refactor/vision-input";
-import { textFromResponsesContent } from "./text";
+import { XAI_GROK_NATIVE_TOOL_NAME_MAP } from "../constants";
+import { grokSupportsReasoningEffort, isGrokCliCompatibilityModel } from "../models";
+import { normalizeXaiResponsesInput } from "./vision-input";
+import { textFromResponsesContent } from "../text";
 
 export {
   HISTORICAL_USER_IMAGE_PLACEHOLDER,
@@ -10,7 +10,7 @@ export {
   omitConsumedXaiResponsesVisionImages,
   xaiResponsesPayloadContainsImage,
   xaiResponsesPayloadContainsLocalImageReference,
-} from "./payload-refactor/vision-input";
+} from "./vision-input";
 
 export const XAI_PAYLOAD_CANONICALIZATION_ERROR =
   "xAI OAuth payload could not be safely canonicalized; no xAI request was sent";

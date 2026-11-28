@@ -258,4 +258,33 @@ describe("provider registration", () => {
         ?.reasoning,
     ).toBe(false);
   });
+
+  it("names the removed model, not the live replacement, when switching before an agent turn", async () => {
+    const harness = createExtensionHarness();
+    await extension(harness.api);
+    const removed = { ...TEST_MODEL, id: "grok-removed-model" };
+    const notifications: Array<{ message: string; type?: string }> = [];
+    const ctx = {
+      // Pi's ctx.model is a live getter that reflects setModel immediately.
+      get model() {
+        return harness.selectedModels.at(-1) ?? removed;
+      },
+      modelRegistry: {
+        find: (provider: string, id: string) =>
+          provider === "xai-auth" && id !== removed.id ? { ...TEST_MODEL, id } : undefined,
+      },
+      ui: {
+        notify(message: string, type?: string) {
+          notifications.push({ message, type });
+        },
+      },
+    };
+    await harness.handlers.get("before_agent_start")?.({}, ctx);
+    const replacement = harness.selectedModels.at(-1);
+    expect(replacement?.id).not.toBe(removed.id);
+    expect(notifications).toContainEqual({
+      message: `The refreshed xAI catalog no longer includes ${removed.id}; switched to ${replacement.id}.`,
+      type: "warning",
+    });
+  });
 });

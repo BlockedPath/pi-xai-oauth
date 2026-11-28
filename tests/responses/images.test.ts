@@ -11,7 +11,7 @@ import {
   createXaiResponse,
   streamSimpleXaiResponses,
 } from "../../extensions/xai/responses";
-import { XAI_PAYLOAD_CANONICALIZATION_ERROR } from "../../extensions/xai/payload";
+import { XAI_PAYLOAD_CANONICALIZATION_ERROR } from "../../extensions/xai/responses/payload";
 import { jsonResponse, requestBody } from "../fixtures/http";
 import { TEST_MODEL } from "../fixtures/models";
 let requests: any[];

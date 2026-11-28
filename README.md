@@ -1128,7 +1128,7 @@ pi-xai-oauth/
 │       ├── abort.ts          # Shared AbortSignal and timeout helpers
 │       ├── auth.ts           # Pi/Grok CLI credential reuse + token resolution
 │       ├── bounded-body.ts   # Deadline- and size-bounded response reads
-│       ├── catalog.ts        # Authenticated /models-v2 normalization + atomic LKG cache
+│       ├── catalog/          # Authenticated /models-v2 selection (index), codec, atomic LKG cache
 │       ├── constants.ts      # URLs, OAuth constants, catalog bounds, defaults
 │       ├── device-auth.ts    # Pinned device initiation + bounded cancellable polling
 │       ├── image-edit.ts     # Bounded image-edit orchestration
@@ -1139,10 +1139,10 @@ pi-xai-oauth/
 │       ├── oauth.ts          # Browser/device selection, PKCE login, refresh, callbacks
 │       ├── oauth-http.ts     # Bounded pinned browser OAuth JSON transport
 │       ├── oidc.ts           # Pinned browser discovery/JWKS + ID-token validation
-│       ├── payload.ts        # xAI Responses payload normalization
-│       ├── responses.ts      # xAI request + streaming helpers
+│       ├── responses/        # xAI request/stream helpers (index), payload + vision-input normalization, stream/redirect mechanics
 │       ├── routing.ts        # Credential-aware Responses and Images endpoints
 │       ├── text.ts           # Responses text and safe error/status extraction
+│       ├── pi-host.ts        # Narrow structural views of Pi host surfaces
 │       ├── tools/            # /xai-tools, custom tools, and Grok-native adapters
 │       ├── usage.ts          # Explicit bounded /xai-usage command + status
 │       ├── video-download.ts # DNS/IP-pinned MP4 download

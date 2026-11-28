@@ -10,7 +10,7 @@ import {
 import {
   canonicalizeXaiResponsesPayload,
   xaiResponsesPayloadContainsImage,
-} from "./payload";
+} from "./responses/payload";
 
 export const XAI_VISION_ROUTING_NAME = "vision-routing";
 export const XAI_VISION_ROUTING_INVALIDATED_ERROR =

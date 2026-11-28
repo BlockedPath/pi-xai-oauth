@@ -1,5 +1,5 @@
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { selectXaiModelCatalog, type XaiCatalogSelection } from "./xai/catalog";
 import { getGrokAuthCredentials, getStartupXaiCatalogAuth, resolveRegistryRequestAuth } from "./xai/auth";
 import { DEFAULT_XAI_MODEL, XAI_PROVIDER_ID } from "./xai/constants";
@@ -11,6 +11,7 @@ import {
   type XaiCatalogModel,
 } from "./xai/models";
 import { createXaiOAuth } from "./xai/oauth";
+import type { PiContextExtras } from "./xai/pi-host";
 import { streamSimpleXaiResponses } from "./xai/responses";
 import { resolveXaiRoute } from "./xai/routing";
 import { registerXaiTools, syncXaiToolsForModel } from "./xai/tools";
@@ -150,7 +151,7 @@ export default async function (pi: ExtensionAPI) {
   });
   applyCatalog(startupSelection, false);
 
-  const refreshDeferredCatalog = async (ctx: any) => {
+  const refreshDeferredCatalog = async (ctx: ExtensionContext) => {
     if (activeLoginRefreshes > 0 || !needsSessionRefresh || Date.now() < deferredRetryAfter) return;
     const loginGenerationAtStart = loginCatalogGeneration;
     const lookupModel =
@@ -160,7 +161,11 @@ export default async function (pi: ExtensionAPI) {
       deferredRetryAfter = Date.now() + 5_000;
       return;
     }
-    const auth = await resolveRegistryRequestAuth(ctx.modelRegistry, lookupModel, ctx?.modelRuntime);
+    const auth = await resolveRegistryRequestAuth(
+      ctx.modelRegistry,
+      lookupModel,
+      (ctx as ExtensionContext & PiContextExtras).modelRuntime,
+    );
     const authorization = auth?.ok && typeof auth.headers?.Authorization === "string"
       ? auth.headers.Authorization
       : "";
@@ -193,10 +198,10 @@ export default async function (pi: ExtensionAPI) {
   const xaiVoice = registerXaiVoice(pi);
   const xaiTalk = registerXaiTalk(pi);
 
-  if (typeof (pi as any).on === "function") {
+  if (typeof pi.on === "function") {
     // Active-tool accessors belong to the ExtensionAPI (`pi`), while models
     // and pi-managed credentials are supplied by the event/context payload.
-    (pi as any).on("session_start", async (_event: any, ctx: any) => {
+    pi.on("session_start", async (_event, ctx) => {
       xaiUsage.reset(ctx);
       visionRouting.reset();
       xaiVoice.reset();
@@ -204,7 +209,7 @@ export default async function (pi: ExtensionAPI) {
       await refreshDeferredCatalog(ctx);
       syncXaiToolsForModel(pi, ctx?.model, { resetNetworkTools: true });
     });
-    (pi as any).on("input", async (_event: any, ctx: any) => {
+    pi.on("input", async (_event, ctx) => {
       xaiUsage.clearIfInactive(ctx);
       await refreshDeferredCatalog(ctx);
       const activeModel = ctx?.model;
@@ -229,34 +234,37 @@ export default async function (pi: ExtensionAPI) {
       );
       return { action: "handled" };
     });
-    (pi as any).on("model_select", (event: any, ctx: any) => {
+    pi.on("model_select", (event, ctx) => {
       // Model changes invalidate account/model-scoped authorizations. Require
       // explicit opt-in again even when switching between two xAI models.
       xaiUsage.reset(ctx);
       visionRouting.reset();
       return syncXaiToolsForModel(pi, event?.model ?? ctx?.model);
     });
-    (pi as any).on("before_agent_start", async (_event: any, ctx: any) => {
+    pi.on("before_agent_start", async (_event, ctx) => {
       xaiUsage.clearIfInactive(ctx);
       await refreshDeferredCatalog(ctx);
-      let activeModel = ctx?.model;
-      if (activeModel?.provider !== XAI_PROVIDER_ID) visionRouting.reset();
+      // ctx.model is a live getter: capture the selection before setModel replaces it.
+      const selectedModel = ctx?.model;
+      let activeModel = selectedModel;
+      if (selectedModel?.provider !== XAI_PROVIDER_ID) visionRouting.reset();
+      const selectedId = selectedModel?.id;
       const entitled =
-        typeof activeModel?.id === "string" &&
-        currentModels.some((model) => model.id.toLowerCase() === activeModel.id.toLowerCase());
-      if (activeModel?.provider === XAI_PROVIDER_ID && !entitled) {
+        typeof selectedId === "string" &&
+        currentModels.some((model) => model.id.toLowerCase() === selectedId.toLowerCase());
+      if (selectedModel?.provider === XAI_PROVIDER_ID && !entitled) {
         const replacement = currentModels
           .map((model) => ctx?.modelRegistry?.find?.(XAI_PROVIDER_ID, model.id))
           .find(Boolean);
         if (replacement && (await pi.setModel(replacement))) {
           activeModel = replacement;
           ctx?.ui?.notify?.(
-            `The refreshed xAI catalog no longer includes ${ctx.model.id}; switched to ${replacement.id}.`,
+            `The refreshed xAI catalog no longer includes ${selectedModel.id}; switched to ${replacement.id}.`,
             "warning",
           );
         } else {
           ctx?.ui?.notify?.(
-            `The refreshed xAI catalog no longer includes ${activeModel.id}, and no entitled xAI replacement is available.`,
+            `The refreshed xAI catalog no longer includes ${selectedModel.id}, and no entitled xAI replacement is available.`,
             "error",
           );
           // The provider transport also checks the active entitlement snapshot
@@ -265,12 +273,12 @@ export default async function (pi: ExtensionAPI) {
       }
       return syncXaiToolsForModel(pi, activeModel);
     });
-    (pi as any).on("turn_end", (_event: any, ctx: any) => {
+    pi.on("turn_end", (_event, ctx) => {
       // Footer usage is cosmetic. Never delay pi's awaited turn lifecycle on
       // credential resolution or two bounded network requests.
       void xaiUsage.refreshStatus(ctx).catch(() => undefined);
     });
-    (pi as any).on("session_shutdown", (_event: any, ctx: any) => {
+    pi.on("session_shutdown", (_event, ctx) => {
       xaiUsage.reset(ctx);
       visionRouting.reset();
       xaiVoice.reset();

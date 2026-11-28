@@ -5,10 +5,10 @@ import {
   omitConsumedXaiResponsesVisionImages,
   rewriteXaiResponsesPayload,
   xaiResponsesPayloadContainsLocalImageReference,
-} from "../../extensions/xai/payload";
+} from "../../extensions/xai/responses/payload";
 import { TEST_MODEL } from "../fixtures/models";
 
-describe("Responses payload refactor characterization", () => {
+describe("Responses payload characterization", () => {
   it("normalizes nested image objects without mutating caller-owned values", () => {
     const source = {
       content: [{

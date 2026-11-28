@@ -18,7 +18,7 @@ import {
   xaiPayloadGrokNativeToolRoutes,
   XAI_PAYLOAD_CANONICALIZATION_ERROR,
   xaiResponsesPayloadContainsImage,
-} from "../../extensions/xai/payload";
+} from "../../extensions/xai/responses/payload";
 import {
   CURATED_FALLBACK_MODELS,
   KNOWN_XAI_MODEL_METADATA,

@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resolveXaiCredential } from "../auth";
 import type { XaiCredential } from "../routing";
 import { encodePcm16MonoWav, isSilentPcm16 } from "./audio";
+import type { PiCommandContextView } from "../pi-host";
 import { XaiVoiceOperationError } from "./common";
 import {
   XAI_DICTATION_MAX_DURATION_MS,
@@ -19,14 +20,22 @@ import {
   type XaiRecordingEnd,
 } from "./recorder";
 import { isXaiSttLanguage, transcribeXaiAudio } from "./transcription";
+import {
+  formatVoiceElapsed as formatElapsed,
+  insertVoiceText,
+  isVoiceCancelKey,
+  isVoiceConfirmKey,
+  openVoiceOverlay,
+  selectUntilSettled,
+  supportsVoiceOverlay,
+  voiceLevelBar,
+} from "./tui";
 
 export const XAI_VOICE_COMMAND = "xai-voice";
 export const XAI_VOICE_SHORTCUTS = ["ctrl+space", "f8"] as const;
 export const XAI_DICTATION_MODES = ["live", "clip"] as const;
 export type XaiDictationMode = (typeof XAI_DICTATION_MODES)[number];
 const XAI_VOICE_USAGE = `Usage: /${XAI_VOICE_COMMAND} [language|auto] [live|clip] — e.g. /${XAI_VOICE_COMMAND} es`;
-const LEVEL_BARS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const;
-const RENDER_INTERVAL_MS = 250;
 /** Ignore the start chord's key auto-repeat so holding it cannot stop the dictation it started. */
 const TOGGLE_DEBOUNCE_MS = 500;
 const LANGUAGE_NAMES: Readonly<Record<XaiSttLanguage, string>> = {
@@ -48,7 +57,7 @@ export type XaiDictationResult =
 
 export interface XaiDictationDependencies {
   startRecording?: () => Promise<XaiMicrophoneRecording>;
-  resolveCredential?: (ctx: any) => Promise<XaiCredential | null>;
+  resolveCredential?: (ctx: PiCommandContextView) => Promise<XaiCredential | null>;
   transcribe?: typeof transcribeXaiAudio;
   connectLive?: (options: {
     credential: XaiCredential;
@@ -87,11 +96,6 @@ export function xaiMicrophoneHelp(platform: NodeJS.Platform = process.platform):
     return "Allow microphone access in Settings → Privacy & security → Microphone, and check the input device in Settings → System → Sound.";
   }
   return "Check the default input device and its volume in your sound settings (for example pavucontrol, or wpctl status on PipeWire).";
-}
-
-function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 export interface XaiDictationSessionOptions {
@@ -311,24 +315,6 @@ export function isXaiVoiceToggleKey(data: string): boolean {
   return other !== null && ((Number(other[1]) - 1) & ~(64 | 128)) === 4;
 }
 
-function isConfirmKey(data: string, keybindings: any): boolean {
-  if (data === "\r" || data === "\n") return true;
-  try {
-    return keybindings?.matches?.(data, "tui.select.confirm") === true;
-  } catch {
-    return false;
-  }
-}
-
-function isCancelKey(data: string, keybindings: any): boolean {
-  if (data === "\x1b" || data === "\x03") return true;
-  try {
-    return keybindings?.matches?.(data, "tui.select.cancel") === true;
-  } catch {
-    return false;
-  }
-}
-
 function sessionStatus(session: XaiDictationSession): string {
   if (session.transcribing) return session.uploading ? "Transcribing with xAI…" : "Stopping…";
   if (!session.recordingActive) {
@@ -336,7 +322,7 @@ function sessionStatus(session: XaiDictationSession): string {
       ? `Recording limit reached (${formatElapsed(XAI_DICTATION_MAX_DURATION_MS)})`
       : "The microphone recorder stopped";
   }
-  const bars = LEVEL_BARS[Math.min(LEVEL_BARS.length - 1, Math.floor(session.recording.level() * LEVEL_BARS.length))];
+  const bars = voiceLevelBar(session.recording.level());
   const live = session.mode !== "live"
     ? ""
     : session.liveState === "connecting"
@@ -367,87 +353,44 @@ export function renderXaiDictation(session: XaiDictationSession, width: number):
   return lines;
 }
 
-function openTuiDictation(ctx: any, session: XaiDictationSession) {
-  return ctx.ui.custom((tui: any, theme: any, keybindings: any, done: (result: XaiDictationResult) => void) => {
-    const timer = setInterval(() => tui?.requestRender?.(), RENDER_INTERVAL_MS);
-    timer.unref?.();
-    void session.outcome.then((result) => {
-      clearInterval(timer);
-      done(result);
-    });
-    const paint = (role: string, text: string) => {
-      try {
-        return theme?.fg?.(role, text) ?? text;
-      } catch {
-        return text;
-      }
-    };
-    return {
-      render(width: number) {
-        const lines = renderXaiDictation(session, width);
-        return lines.map((line, index) =>
-          paint(index === 0 ? "accent" : index === lines.length - 1 ? "muted" : "text", line));
-      },
-      invalidate() {},
-      handleInput(data: string) {
-        const toggle = isXaiVoiceToggleKey(data);
-        if (toggle && session.elapsedMs() < TOGGLE_DEBOUNCE_MS) return;
-        if (!session.transcribing && (toggle || isConfirmKey(data, keybindings))) {
-          void session.finish();
-        } else if (isCancelKey(data, keybindings)) {
-          session.cancel();
-        }
-        tui?.requestRender?.();
-      },
-      dispose() {
-        clearInterval(timer);
+function openTuiDictation(ctx: PiCommandContextView, session: XaiDictationSession) {
+  return openVoiceOverlay(ctx, {
+    outcome: session.outcome,
+    render: (width) => renderXaiDictation(session, width),
+    handleInput(data, keybindings) {
+      const toggle = isXaiVoiceToggleKey(data);
+      if (toggle && session.elapsedMs() < TOGGLE_DEBOUNCE_MS) return;
+      if (!session.transcribing && (toggle || isVoiceConfirmKey(data, keybindings))) {
+        void session.finish();
+      } else if (isVoiceCancelKey(data, keybindings)) {
         session.cancel();
-      },
-    };
+      }
+    },
+    dispose: () => session.cancel(),
   });
 }
 
-async function runSelectDictation(ctx: any, session: XaiDictationSession): Promise<void> {
+async function runSelectDictation(ctx: PiCommandContextView, session: XaiDictationSession): Promise<void> {
   const stop = session.mode === "live" ? "Stop and insert" : "Stop and transcribe";
   const discard = "Discard recording";
-  // Dismiss the host dialog as soon as the session ends some other way.
-  const dialog = new AbortController();
-  void session.outcome.then(() => dialog.abort());
   const limit = formatElapsed(XAI_DICTATION_MAX_DURATION_MS);
   const title = session.mode === "live"
     ? `Grok voice is listening live (${LANGUAGE_NAMES[session.language]}, up to ${limit})`
     : `Grok voice is recording (${LANGUAGE_NAMES[session.language]}, up to ${limit})`;
-  const choice = await ctx.ui.select(title, [stop, discard], { signal: dialog.signal });
+  const choice = await selectUntilSettled(ctx, session.outcome, title, [stop, discard]);
   if (choice === stop) void session.finish();
   else session.cancel();
 }
 
-function insertTranscript(ctx: any, text: string): void {
-  let current = "";
-  try {
-    const value = ctx.ui.getEditorText?.();
-    if (typeof value === "string") current = value;
-  } catch {
-    current = "";
-  }
-  const fragment = current && !/\s$/.test(current) ? ` ${text}` : text;
-  if (ctx.mode === "tui" && typeof ctx.ui.pasteToEditor === "function") {
-    ctx.ui.pasteToEditor(fragment);
-    return;
-  }
-  // Pi's RPC host cannot read the client's draft, so this sets the editor text.
-  ctx.ui.setEditorText(`${current}${fragment}`);
-}
-
 function reportResult(
-  ctx: any,
+  ctx: PiCommandContextView,
   result: XaiDictationResult,
   mode: XaiDictationMode,
   platform: NodeJS.Platform,
 ): void {
   switch (result.kind) {
     case "text":
-      insertTranscript(ctx, result.text);
+      insertVoiceText(ctx, result.text, " ");
       if (result.capped) {
         ctx.ui.notify(
           `Recording stopped at the ${XAI_DICTATION_MAX_DURATION_MS / 60_000}-minute limit; the captured part was transcribed.`,
@@ -508,7 +451,7 @@ export function registerXaiVoice(
   let starting = false;
   let generation = 0;
 
-  const dictate = async (ctx: any) => {
+  const dictate = async (ctx: PiCommandContextView) => {
     if (!ctx?.hasUI || typeof ctx?.ui?.notify !== "function") {
       ctx?.ui?.notify?.(`/${XAI_VOICE_COMMAND} needs Pi's interactive TUI or an RPC client.`, "error");
       return;
@@ -578,7 +521,7 @@ export function registerXaiVoice(
 
     const failSafely = () => session.fail("Grok voice stopped unexpectedly; nothing was inserted.");
     let overlayClosed: Promise<unknown> = Promise.resolve();
-    if (ctx.mode === "tui" && typeof ctx.ui.custom === "function") {
+    if (supportsVoiceOverlay(ctx)) {
       overlayClosed = Promise.resolve().then(() => openTuiDictation(ctx, session)).catch(failSafely);
     } else {
       void Promise.resolve().then(() => runSelectDictation(ctx, session)).catch(failSafely);
@@ -611,7 +554,7 @@ export function registerXaiVoice(
         }));
       return items.length > 0 ? items : null;
     },
-    handler: async (args: string, ctx: any) => {
+    handler: async (args: string, ctx: PiCommandContextView) => {
       const words = args.trim().split(/\s+/).filter(Boolean).map((word) => word.toLowerCase());
       let nextLanguage: XaiSttLanguage | "auto" | undefined;
       let nextMode: XaiDictationMode | undefined;
@@ -631,11 +574,18 @@ export function registerXaiVoice(
     },
   } as any);
 
-  if (typeof (pi as any).registerShortcut === "function") {
+  // Feature-detected so hosts and test doubles without registerShortcut still load.
+  const shortcutHost = pi as unknown as {
+    registerShortcut?: (
+      shortcut: string,
+      options: { description: string; handler: (ctx: PiCommandContextView) => unknown },
+    ) => void;
+  };
+  if (typeof shortcutHost.registerShortcut === "function") {
     for (const shortcut of XAI_VOICE_SHORTCUTS) {
-      (pi as any).registerShortcut(shortcut, {
+      shortcutHost.registerShortcut(shortcut, {
         description: "Dictate into the prompt with Grok voice",
-        handler: (ctx: any) => dictate(ctx),
+        handler: (ctx: PiCommandContextView) => dictate(ctx),
       });
     }
   }
