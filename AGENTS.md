@@ -56,6 +56,8 @@ Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `ext
 - Send Grok voice audio and text only to the pinned `wss://api.x.ai/v1/stt`, `https://api.x.ai/v1/stt`, and `https://api.x.ai/v1/tts` routes with the OAuth (or built-in `xai` API-key) bearer; keep dictation audio in memory, stream it only in explicitly started live mode, upload clip-mode audio only after the user chooses to transcribe, never upload silent clips, and check credentials before opening the microphone
 - Keep `/xai-talk` on the pinned `wss://api.x.ai/v1/realtime` route with the bearer only on the handshake; stream microphone audio without retaining it, default to half-duplex, expose no tools to the voice model, and send Pi session text only on the explicit `context` opt-in
 - Spawn microphone recorders and audio players only from the fixed per-platform candidate lists with `shell: false`, bounded capture, and guaranteed kill on stop, cancel, reset, and process exit
+- Check every WebP/GIF inline image with `inspectTranscodableImageBytes` (`extensions/xai/media/image-info.ts`) before calling Pi's `convertToPng`, which decodes on the main thread: the leading bytes must match the declared type, and the container and first-frame dimensions must fit `MEDIA_MAX_SOURCE_PIXELS`. Fit each converted image to an equal share of the inline transport budget
+- Keep local inline-image errors as fixed `xAI inline image payload …` strings that match `SAFE_INLINE_IMAGE_ERROR_PATTERN` in `extensions/xai/responses/assistant-stream.ts`, so they reach the user unmasked; never put payload, path, or upstream text in them
 
 **MUST NOT:**
 
