@@ -1,3 +1,13 @@
+# Execution Progress — Pi 1.6 support (supersedes Dependabot #290)
+
+**Branch:** `claude/pi-1-6-0-support-20c009` (from `main` @ 1383e1e)
+
+- [x] Reviewed the pi-ai and pi-coding-agent changelogs for 1.6.0 and 1.6.1. 1.6.0's breaking change (component `render()` returns `readonly string[]`, `Container` caches its array) is a no-op here: the `/xai-tools` and voice overlays build fresh arrays and never subclass `Container` or mutate Pi output. 1.6.1's removed `showCacheMissNotices`/`SettingsManager` accessors are unused. Every Pi value import is unchanged (`openAIResponsesApi`, optional `normalizeContext`, the read/write/bash/ls tool definitions, `convertToPng`, `resizeImage`, `getAgentDir`), extension tools omit `constrainedSampling` (1.6.0 strict fallback irrelevant), and neither release touches built-in `xai` thinking levels.
+- [x] Clean packed candidate runs passed at 1.6.0 and 1.6.1 (1126 passed / 1 skipped, loader, CLI update dispatch, e2e 7/7, typecheck).
+- [x] Scope deviation: the CI `policy` registry gate requires `latest` to be the newest published release inside the range, and 1.6.1 was already out, so the range is `>=1.0.0 <1.7.0` with `latest` 1.6.1 and upper sentinel 1.7.0 (not `latest` 1.6.0). Lockfile regenerated with npm 11.6.2; only Pi packages and their transitive deps (`openai`, `@google/genai`, `undici`, `ws`) move.
+- [x] Local gates on the widened tree: `npm test` (73 files / 1131 tests, loader, CLI on Pi 1.6.1), `npm run typecheck`, `npm run compatibility:check` (registry accepts exact 1.6.1; strict installs reject 0.79.10, 0.85.0, 0.88.0, 0.99.0, and the 1.7.0 sentinel; GitHub mirror parity), and `npm run compatibility:boundaries` with npm 11.6.2: Pi 0.80.1 (1127 passed, 4 skips) and Pi 1.6.1 (1130 passed, 1 skip), e2e 7/7 and typecheck at both.
+- [ ] Follow-up: Pi 1.7.0 (published 2026-11-27) is the new upper sentinel and needs its own review.
+
 # Execution Progress — adversarial review fixes (setup dup, stranded drop-in)
 
 **Branch:** `fix/review-tailscale-setup-restart` (from `main` @ b4b7c21)
