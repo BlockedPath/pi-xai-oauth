@@ -212,7 +212,7 @@ Authenticate with `/login xai`. Use `/login xai-auth` only when you want this pa
 
 ## Pi Compatibility
 
-Version 1.7.3 uses the same bounded range for both Pi runtime peers:
+The next release (the unreleased changes on `main`) uses the same bounded range for both Pi runtime peers. The latest published release, 1.7.3, still requires `>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.5.0`:
 
 ```text
 @earendil-works/pi-ai:            >=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.7.0
