@@ -13,6 +13,8 @@ coverage/
 .pi-lens.json
 .scaffold/
 .claude/
+.codex/
+/pi-xai-oauth/
 CLAUDE.md
 *.pem
 *.key

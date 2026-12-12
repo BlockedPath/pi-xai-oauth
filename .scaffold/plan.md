@@ -1,3 +1,5 @@
+> Archived Pi 1.0.0 work (merged in #228). For current instructions see [AGENTS.md](../AGENTS.md) and [Pi policy](../compatibility/pi-versions.json).
+
 # Pi 1.0.0 Compatibility Plan
 
 Branch: `feature/pi-1-support`; base: `main` at `f8f28e4`.

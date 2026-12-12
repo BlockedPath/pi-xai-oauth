@@ -18,7 +18,7 @@ This record compares three locations for those workflows:
 2. in a separately installed provider-neutral package;
 3. in existing provider-neutral Pi extensions and prompt templates.
 
-The decision was initially researched against Pi 0.80.7 and was revalidated against this repository's current tested boundary, Pi 0.80.10. Third-party packages named below are examples to evaluate, not endorsements or permanent compatibility claims.
+The decision was initially researched against Pi 0.80.7 and was revalidated against Pi 0.80.10, the tested boundary at the time of review. Third-party packages named below are examples to evaluate, not endorsements or permanent compatibility claims.
 
 ## Decision
 

@@ -1,3 +1,16 @@
+# Instruction and setup audit — 2026-12-12
+
+- Reviewed the single tracked npm package, inherited instructions, local skill, CI, setup templates and packed output on `codex/update`. Baseline tests, typecheck and offline RPC passed.
+- Research and plan review identified stale CLI examples, fictional scaffold progress and local configuration in the tarball. Preserve prior notes, fixtures and approval gates.
+- Reproduced stale scaffold output and a dangling-link write. All four scaffold regressions and the pack check now pass. Removed the obsolete sanitizer after tracing its last caller to the hook removed in a5dbb7b.
+- Consolidated developer and release instructions, corrected Pi command and provider examples, and mapped offline tests to their implementation paths. Packed Pi 0.80.1 and 1.7.0 checks passed.
+- Clean strict install with npm 11.6.2, 1,138 local unit tests, loader, CLI, typecheck, coverage, 7 offline RPC tests, package/mirror and negative peer checks passed. All 81 local links resolved. A fresh CSV walkthrough found the intended suites (34 unit tests plus the isolated RPC case passed).
+- No live xAI or microphone checks. The conduct reporting contact remains a maintainer decision. Local skills, ignored prototypes and other worktrees were left intact.
+
+---
+
+Earlier entries are historical. Unchecked release steps do not authorize publication.
+
 # Execution Progress — v1.7.4 release with Pi 1.7 support
 
 **Branch:** `claude/release-1-7-4` (from `main` @ 0cf5918)

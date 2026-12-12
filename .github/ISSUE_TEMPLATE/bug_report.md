@@ -7,27 +7,17 @@ assignees: ''
 
 ---
 
-## Describe the bug
-A clear and concise description of what the bug is.
+## What happened?
 
-## To Reproduce
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
-
-## Expected behavior
-A clear and concise description of what you expected to happen.
-
-## Screenshots
-If applicable, add screenshots to help explain your problem.
+Describe the expected and actual behavior. Include the shortest reproducible command sequence, where you ran it (shell, Pi TUI or RPC), and the sanitized error message.
 
 ## Environment
-- OS: [e.g. macOS, Linux, Windows]
-- Node version: [e.g. 20.11.0]
-- pi version: [e.g. 0.75.0]
-- Package version: [e.g. 1.0.25]
+
+- OS and architecture
+- Node and Pi versions (`node --version` and `pi --version`)
+- Extension version and install source (npmjs, GitHub Packages or local checkout)
+- Provider (`xai` or `xai-auth`), model ID and login method if relevant
 
 ## Additional context
-Add any other context about the problem here.
+
+Remove credentials, authorization and callback URLs, device codes, account identifiers, private paths and conversation content from all examples and screenshots. Do not attach auth files, session dumps or raw request or response logs.

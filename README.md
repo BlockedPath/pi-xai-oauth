@@ -39,7 +39,7 @@ Low reasoning is a latency trade-off, **not** the separately priced **Grok 4.7 F
 
 This package adds xAI's **account-specific OAuth model catalog** to pi, with **Grok 4.6** as the offline fallback/default, proper OAuth login, automatic token refresh, and a suite of custom xAI tools (`xai_generate_text`, `web_search`, `xai_x_search`, etc.). The normalized cache remains exact; registration may additionally expose narrowly verified compatibility routes such as Grok 4.3 and Composer only while their required authenticated entitlement source is present. Entitled accounts that still receive `grok-4.5` keep that model as a first-class catalog entry.
 
-> **Latest release:** `pi-xai-oauth` **1.7.4** adds Pi 1.5, 1.6, and 1.7 support. It also fixes refreshed xAI catalogs being ignored by hosts that share one provider registry (such as PI WEB), WebP and GIF image inputs failing locally, inline-image errors being masked, and the removed-model switch warning naming the wrong model. 1.7.3 added Pi 1.3 and 1.4 support. 1.7.2 added Pi 1.2 support and packaged the Amp orb Tailscale setup scripts merged since 1.7.1. 1.7.1 keeps the Grok-native `read_file`, `search_replace`, and `list_dir` tools inside the workspace, stops setup from overwriting a `settings.json` saved with a UTF-8 byte order mark, stops a malformed request to the login callback port from crashing Pi, and fixes `/xai-voice` dictation and `/xai-talk` transcripts not reaching the prompt in Pi's TUI. 1.7.0 added Grok voice over xAI OAuth (live `/xai-voice` dictation, `/xai-talk` voice chat, and opt-in `xai_text_to_speech` and `xai_transcribe_audio` tools), verified Grok 4.7 Fast metadata for entitled Grok Build catalogs, and Pi 1.1 compatibility. Grok 4.6 remains the setup/offline default. The canonical `pi-xai-oauth` package on npmjs and scoped `@blockedpath/pi-xai-oauth` mirror on GitHub Packages come from the same validated GitHub Release. Setup treats both names as one extension and removes duplicate aliases before registration. Existing npmjs installs should run `pi update npm:pi-xai-oauth`; GitHub Packages installs should run `pi update npm:@blockedpath/pi-xai-oauth`.
+> **Latest release:** `pi-xai-oauth` **1.7.4** adds Pi 1.5, 1.6, and 1.7 support. It also fixes refreshed xAI catalogs being ignored by hosts that share one provider registry (such as PI WEB), WebP and GIF image inputs failing locally, inline-image errors being masked, and the removed-model switch warning naming the wrong model. 1.7.3 added Pi 1.3 and 1.4 support. 1.7.2 added Pi 1.2 support and added repository-only Amp orb Tailscale scripts. 1.7.1 keeps the Grok-native `read_file`, `search_replace`, and `list_dir` tools inside the workspace, stops setup from overwriting a `settings.json` saved with a UTF-8 byte order mark, stops a malformed request to the login callback port from crashing Pi, and fixes `/xai-voice` dictation and `/xai-talk` transcripts not reaching the prompt in Pi's TUI. 1.7.0 added Grok voice over xAI OAuth (live `/xai-voice` dictation, `/xai-talk` voice chat, and opt-in `xai_text_to_speech` and `xai_transcribe_audio` tools), verified Grok 4.7 Fast metadata for entitled Grok Build catalogs, and Pi 1.1 compatibility. Grok 4.6 remains the setup/offline default. The canonical `pi-xai-oauth` package on npmjs and scoped `@blockedpath/pi-xai-oauth` mirror on GitHub Packages come from the same validated GitHub Release. Setup treats both names as one extension and removes duplicate aliases before registration. Existing npmjs installs should run `pi update npm:pi-xai-oauth`; GitHub Packages installs should run `pi update npm:@blockedpath/pi-xai-oauth`.
 >
 > **Compatibility:** 1.7.4 supports aligned `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` versions `>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.8.0`, with exact tested boundaries at 0.80.1 and 1.7.0. Pi 0.85.0 remains explicitly excluded and unreviewed 0.99 releases stay unsupported; see [Pi Compatibility](#pi-compatibility).
 
@@ -83,7 +83,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete version-by-version feature and
 - **Reuses existing credentials** — auto-detects `~/.grok/auth.json` from the official Grok CLI
 - **Grok 4.7 when entitled** — current flagship metadata, 500K context, text+image input, and `low` / `medium` / `high` / `xhigh` reasoning; authenticated capabilities remain authoritative
 - **Grok 4.6 (default)** — retained setup/offline fallback for coding, agentic tasks, and knowledge work; 500K context, text+image input, high reasoning by default, with optional `xhigh`
-- **Grok 4.6 fast mode** — same model with `low` reasoning effort (`/think low` or `grok-4.6:low`); not a separate model ID
+- **Grok 4.6 fast mode** — same model with `low` reasoning effort (`/thinking low` or `grok-4.6:low`); not a separate model ID
 - **Grok 4.5 still supported** — remains a first-class entitled catalog model when `/models-v2` returns it
 - **Grok 4.3 OAuth compatibility** — advertises the independently verified `grok-4.3` request route only when `grok-4.5` is entitled, retaining authenticated input evidence and conservative limits
 - **Authenticated model catalog** — fetches the OAuth-visible `/models-v2` list from the official CLI proxy, so additions and removals track the signed-in account
@@ -96,8 +96,6 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete version-by-version feature and
 - **Custom xAI tools** — generate text, web search, X/Twitter search, multi-agent research, code analysis
 - **Credential-aware Responses routing** — OAuth/session traffic uses the official `https://cli-chat-proxy.grok.com/v1` endpoint; built-in `xai` API-key tool traffic uses the public `api.x.ai` Responses endpoint
 - **Revision-pinned wire contract** — route-specific headers, truthful package identity, protected request metadata, redirect rejection, and the upstream Grok Build review procedure are documented without impersonating the official client
-
-> **✅ Verified (May 2026)**: All custom xAI tools (`xai_generate_text`, `xai_x_search`, `web_search`, `xai_code_execution`, `xai_critique`, `xai_multi_agent`, `xai_deep_research`, image tools, etc.) have been tested end-to-end after the OAuth + payload repair. The provider now correctly handles mixed-model requests and native xAI tool shapes.
 
 ---
 
@@ -115,7 +113,7 @@ The optional [`--scaffold`](#agent-scaffolding) command is separate: it performs
 
 ## How It Works
 
-`pi-xai-oauth` registers an OAuth provider called `xai-auth` in pi's provider registry. When you launch `pi` and run `/login xai-auth`, pi offers two native login methods:
+`pi-xai-oauth` registers an OAuth provider called `xai-auth` in pi's provider registry. For a fresh [`xai-auth` login](#authentication), Pi offers two methods when the host supports selection. Otherwise it starts browser login.
 
 - **Browser login (default):** starts a loopback callback listener, opens xAI authorization with PKCE S256, requires matching state for HTTP or pasted full-redirect callbacks, and verifies the fresh ID token against the pinned issuer/JWKS, ES256 policy, audience, expiry, and nonce.
 - **Device code login:** requests a challenge from the pinned first-party device endpoint, shows the verification URL and user code through pi's device UI, and polls the pinned token endpoint only after the server interval. It handles pending/slow-down, denial, expiry, cancellation, malformed responses, and a bounded timeout without displaying the opaque device code or token responses.
@@ -136,14 +134,15 @@ Browser login still supports the **complete redirect URL** paste fallback when l
 npx pi-xai-oauth
 ```
 
-This runs the setup script which:
+Setup installs `npm:pi-xai-oauth` into Pi and removes duplicate package entries. It updates the model selection according to the existing provider.
 
-1. Installs `npm:pi-xai-oauth` into pi
-2. Seeds `defaultProvider: "xai"` only when no provider is configured (never overwrites an existing choice, including package-owned `xai-auth`)
-3. Sets `grok-4.6` as your default model
-4. Enables `high` thinking level by default
+| Current provider | What setup does |
+| --- | --- |
+| Missing or blank | Selects `xai`, `grok-4.6` and `high` thinking, replacing any orphaned model or thinking choice. |
+| `xai` or `xai-auth` | Keeps the provider and fills only blank model and thinking choices with `grok-4.6` and `high`. |
+| Any other provider | Leaves the provider, model and thinking level unchanged. |
 
-Chat stays on Pi's built-in `xai` provider by default. This package still registers optional `xai-auth` for its account catalog/stream path, and both providers can use `/xai-tools` plus `/xai-usage`.
+Pi's built-in `xai` and the package's optional `xai-auth` both support `/xai-tools` and OAuth subscription usage.
 
 ### Manual install
 
@@ -179,7 +178,7 @@ Recommended settings for native SuperGrok chat plus this package's tools/usage:
 }
 ```
 
-Authenticate with `/login xai`. Use `/login xai-auth` only when you want this package's OAuth Responses catalog instead of Pi's built-in xAI chat.
+See [Authentication](#authentication) for the built-in chat and optional OAuth catalog login paths, including older Pi versions.
 
 > **⚠️ Important: install only one copy**
 >
@@ -247,19 +246,11 @@ The retry preserves visible conversation and tool-result history, session affini
 
 ## Authentication
 
-```bash
-pi
-```
+Start `pi`. For default chat, enter `/login xai`. For the extension's account-specific Responses catalog, enter `/login xai-auth`. On older Pi versions that accept only `/login`, select the provider from the menu. On Pi 0.80.1 use the extension's `xai-auth` entry for OAuth.
 
-Then, in the pi TUI:
+**How `xai-auth` login works**
 
-```text
-/login xai-auth
-```
-
-**What happens:**
-
-1. pi checks for existing Grok CLI credentials (`~/.grok/auth.json`). If found, it asks if you want to reuse them without modifying that file.
+1. Pi checks for existing Grok CLI credentials (`~/.grok/auth.json`). If found, it asks if you want to reuse them without modifying that file.
 2. If a fresh login is needed, choose **Browser login (default)** or **Device code login**.
 3. Browser login opens xAI in your default browser and completes through the state-bound loopback/full-redirect flow.
 4. Device login displays a clickable verification URL and user code. Open it on any browser-capable device, confirm the code, and leave pi open while it waits. Press Escape to cancel safely.
@@ -267,7 +258,7 @@ Then, in the pi TUI:
 
 Fresh logins request xAI's current eight-scope Grok client grant, including `conversations:read` and `conversations:write`. Credentials created before those scopes were added remain refreshable: refresh preserves the existing grant and does not renegotiate scopes.
 
-> **Need the new conversation scopes?** Run `/login xai-auth` for a fresh authorization grant. If pi finds `~/.grok/auth.json` and asks whether to reuse it, answer **`n`** so the browser login runs; reusing or refreshing an older credential will not add scopes. You do not need to re-login merely to keep using an older credential that already works for your requests.
+> **Need the new conversation scopes?** Run `/login xai-auth` for a fresh authorization grant. If pi finds `~/.grok/auth.json` and asks whether to reuse it, answer **`n`** and choose the browser or device method; reusing or refreshing an older credential will not add scopes. You do not need to re-login merely to keep using an older credential that already works for your requests.
 >
 > **Choosing a different browser/profile?** The instructions in the TUI explain how. You can copy the shown authorization URL and open it manually in your preferred browser.
 >
@@ -275,19 +266,7 @@ Fresh logins request xAI's current eight-scope Grok client grant, including `con
 
 ### Re-authenticating
 
-Tokens are refreshed automatically, but if you want to force a fresh login:
-
-```bash
-pi
-```
-
-Then, in the pi TUI:
-
-```text
-/login xai-auth
-```
-
-The existing `~/.grok/auth.json` prompt lets you either reuse or re-authenticate.
+Pi refreshes tokens automatically. For a new `xai-auth` grant, repeat the login, decline Grok CLI credential reuse if prompted and complete browser or device authorization. Cancelling leaves your previous credentials intact.
 
 ---
 
@@ -299,10 +278,10 @@ Once authenticated, start using Grok:
 pi "Explain quantum computing like I'm 5"
 ```
 
-Or use a specific model:
+Or choose an entitled model from the extension’s OAuth catalog:
 
 ```bash
-pi --model grok-4.6 "Write a poem about Rust"
+pi --provider xai-auth --model grok-4.6 "Write a poem about Rust"
 ```
 
 ### Subscription usage (unofficial)
@@ -341,13 +320,13 @@ Enabling status performs one immediate lookup. Later refreshes are event-driven 
 
 Talk instead of typing, like Grok Build's `/voice`. Grok voice uses your **xAI OAuth login** — the same `/login xai-auth` session (or Pi's built-in `xai` SuperGrok/X Premium login) that runs your chats — so no API key is needed. A built-in `xai` API key also works.
 
-```text
-/xai-voice          # live dictation in the session language (English by default)
-/xai-voice es       # dictate in Spanish and keep Spanish for this Pi session
-/xai-voice auto     # use the system locale's language when Grok supports it
-/xai-voice clip     # record privately and upload once on Enter (kept for the session)
-/xai-voice live     # back to live dictation
-```
+| Command | Effect |
+| --- | --- |
+| `/xai-voice` | Live dictation in the session language (English by default) |
+| `/xai-voice es` | Dictate in Spanish and keep Spanish for this Pi session |
+| `/xai-voice auto` | Use the system locale's language when Grok supports it |
+| `/xai-voice clip` | Record privately and upload once on Enter (kept for the session) |
+| `/xai-voice live` | Back to live dictation |
 
 **Ctrl+Space** and **F8** start the same dictation from the editor. Press **Enter** (or Ctrl+Space/F8 again) to insert the text, or **Esc** to discard it. The text lands at the cursor and is never submitted automatically, so you can edit it first.
 
@@ -378,12 +357,12 @@ On macOS, allow microphone access for your terminal in System Settings → Priva
 
 Have a spoken conversation with Grok — you talk, Grok talks back. It uses xAI's realtime voice route (`wss://api.x.ai/v1/realtime`, model `grok-voice-latest`) with your **xAI OAuth login** on the WebSocket handshake, the same way OpenClaw's Grok Talk uses a SuperGrok/X Premium sign-in; a built-in `xai` API key also works.
 
-```text
-/xai-talk              # talk with Grok in the default voice (eve)
-/xai-talk ara          # pick a voice: eve, ara, rex, sal, or leo
-/xai-talk duplex       # talk over Grok to interrupt it (use headphones)
-/xai-talk context      # let Grok see your recent Pi conversation text
-```
+| Command | Effect |
+| --- | --- |
+| `/xai-talk` | Talk with Grok in the default voice (eve) |
+| `/xai-talk ara` | Select Ara. Available voices are eve, ara, rex, sal and leo. |
+| `/xai-talk duplex` | Talk over Grok to interrupt it (use headphones) |
+| `/xai-talk context` | Let Grok see your recent Pi conversation text |
 
 While the voice chat overlay is open, captions show what you said and what Grok is saying, with the elapsed time and a microphone meter.
 
@@ -429,29 +408,29 @@ Common catalog entries include:
 | `grok-4.20-0309-non-reasoning` | When entitled: Grok 4.20 non-reasoning variant. |
 | `grok-4.20-multi-agent-0309` | When entitled: Grok 4.20 multi-agent research model. |
 
-The exact list is account-specific and can change independently of package releases. From the pi TUI:
+The exact list is account-specific. Choose one available model in the Pi TUI. Include the provider to select the OAuth catalog explicitly.
 
 ```
-/model grok-4.7
-/model grok-4.6
-/model grok-4.5
-/model grok-4.3
-/model grok-build
-/model grok-composer-2.5-fast
-/model grok-4.20-0309-reasoning
-/model grok-4.20-multi-agent-0309
+/model xai-auth/grok-4.7
+/model xai-auth/grok-4.6
+/model xai-auth/grok-4.5
+/model xai-auth/grok-4.3
+/model xai-auth/grok-build
+/model xai-auth/grok-composer-2.5-fast
+/model xai-auth/grok-4.20-0309-reasoning
+/model xai-auth/grok-4.20-multi-agent-0309
 ```
 
 From the command line:
 
 ```bash
 pi --provider xai-auth --model grok-4.7 "Your prompt here"
-pi --model grok-4.6 "Use Grok 4.6"
-pi --model grok-4.5 "Use Grok 4.5"
-pi --model grok-4.3 "Use Grok 4.3"
-pi --model grok-build "Implement this feature"
-pi --model grok-composer-2.5-fast "Refactor this module"
-pi --model grok-4.20-0309-non-reasoning "Quick answer"
+pi --provider xai-auth --model grok-4.6 "Use Grok 4.6"
+pi --provider xai-auth --model grok-4.5 "Use Grok 4.5"
+pi --provider xai-auth --model grok-4.3 "Use Grok 4.3"
+pi --provider xai-auth --model grok-build "Implement this feature"
+pi --provider xai-auth --model grok-composer-2.5-fast "Refactor this module"
+pi --provider xai-auth --model grok-4.20-0309-non-reasoning "Quick answer"
 ```
 
 ### Authenticated input capabilities
@@ -496,22 +475,22 @@ The cache stores only normalized model definitions, bounded input-capability pro
 
 ### Reasoning / Thinking Levels
 
-Grok 4.7, Grok 4.6, Grok 4.5, and the entitlement-gated Grok 4.3 compatibility route expose configurable thinking levels via pi's `/think` command or `model:effort` syntax. Lowering reasoning effort to `low` can reduce latency on the same model ID; it does not enable the restricted Grok 4.7 Fast service.
+Grok 4.7, Grok 4.6, Grok 4.5, and the entitlement-gated Grok 4.3 compatibility route expose configurable thinking levels via `model:effort` syntax or the `/thinking` command on Pi versions that offer it. On older versions such as 0.80.1, use the thinking-level shortcut shown by Pi. Lowering reasoning effort to `low` can reduce latency on the same model ID; it does not enable the restricted Grok 4.7 Fast service.
 
 ```
-/think xhigh    # Grok 4.7 / 4.6 (when catalog advertises it)
-/think high
-/think medium
-/think low      # Lower-latency reasoning, not the Grok 4.7 Fast service
+/thinking xhigh
+/thinking high
+/thinking medium
+/thinking low
 ```
 
 Or via CLI:
 
 ```bash
-pi --model grok-4.6:high "Solve a complex math problem"
-pi --model grok-4.6:xhigh "Deep multi-step design review"
-pi --model grok-4.6:medium "Summarize this design doc"
-pi --model grok-4.6:low "What's the weather?"   # fast / latency-sensitive
+pi --provider xai-auth --model grok-4.6:high "Solve a complex math problem"
+pi --provider xai-auth --model grok-4.6:xhigh "Deep multi-step design review"
+pi --provider xai-auth --model grok-4.6:medium "Summarize this design doc"
+pi --provider xai-auth --model grok-4.6:low "What's the weather?"   # fast / latency-sensitive
 ```
 
 | Effort | Grok 4.7 / 4.6 behavior | Best for |
@@ -521,7 +500,7 @@ pi --model grok-4.6:low "What's the weather?"   # fast / latency-sensitive
 | **`medium`** | Balanced thinking vs latency | Analysis and longer-context work |
 | **`low`** | Some reasoning, lower latency | Latency-sensitive agents and simple tool calling |
 
-`grok-4.7` and `grok-4.6` default to **high** when no effort is specified; reasoning **cannot be disabled** (`/think off` is not supported for these models). Every model selected through the OAuth-only `xai-auth` runtime catalog sends Responses traffic through xAI's Grok CLI session endpoint using the same X account OAuth token. An entitled `grok-build` entry still receives its legacy Responses payload/header compatibility behavior, while every `xai-auth` model uses the same Grok-native local tool adapters. The Composer alias (`grok-composer-2.5-fast`) follows the Grok 4.5 payload path. `grok-4.20-0309-reasoning` reasons automatically and does not accept a configurable effort parameter. `grok-4.20-multi-agent-0309` uses `medium` for 4 agents and `high` for 16 agents.
+`grok-4.7` and `grok-4.6` default to **high** when no effort is specified; reasoning **cannot be disabled** (`/thinking off` is not supported for these models). Every model selected through the OAuth-only `xai-auth` runtime catalog sends Responses traffic through xAI's Grok CLI session endpoint using the same X account OAuth token. An entitled `grok-build` entry still receives its legacy Responses payload/header compatibility behavior, while every `xai-auth` model uses the same Grok-native local tool adapters. The Composer alias (`grok-composer-2.5-fast`) follows the Grok 4.5 payload path. `grok-4.20-0309-reasoning` reasons automatically and does not accept a configurable effort parameter. `grok-4.20-multi-agent-0309` uses `medium` for 4 agents and `high` for 16 agents.
 
 #### Switching between `xai` and `xai-auth`
 
@@ -531,9 +510,9 @@ Setup seeds Pi's built-in `xai` provider when no provider is configured, so the 
 | ------- | ---------------- | ------------ | ----- |
 | `grok-4.7` | follows Pi's generated catalog when present | `minimal` / `low` / `medium` / `high` / `xhigh` | Known metadata follows official docs; authenticated levels override it. Pi's `minimal` maps to xAI `low`. This package does not modify built-in `xai`. |
 | `grok-4.6` | follows Pi's generated catalog when present | `minimal` / `low` / `medium` / `high` / `xhigh` | **Intentional.** `xai-auth` maps Pi's `minimal` onto xAI's `low`, and advertises `xhigh` when `/models-v2` lists it. |
-| `grok-4.5` | `low` / `medium` / `high` | `minimal` / `low` / `medium` / `high` | **Intentional.** `xai-auth` maps Pi's `minimal` onto xAI's `low`, so `/think minimal` and `/think low` send the same `reasoning_effort: "low"` request. Selecting `minimal` never sends an effort xAI did not advertise. |
-| `grok-4.3` | `off` / `minimal` / `low` / `medium` / `high` | same | Identical on both paths. |
-| `grok-build-0.1` | available | **never advertised** | API-key-only model; it is excluded from `xai-auth` regardless of what a catalog response contains. |
+| `grok-4.5` | From Pi 0.81, `low` / `medium` / `high`. Pi 1.4+ adds `xhigh`. | `minimal` / `low` / `medium` / `high` | `xai-auth` maps `minimal` to `low` on the wire. |
+| `grok-4.3` | `off` / `low` / `medium` / `high`. Also `minimal` before Pi 0.84.3 and `xhigh` from Pi 1.4. | `off` / `minimal` / `low` / `medium` / `high` | Built-in levels follow the installed Pi catalog. |
+| `grok-build-0.1` | Removed in Pi 0.85 | **never advertised** | API-key-only model. |
 
 Authenticated evidence always wins on the `xai-auth` path. If `/models-v2` reports `supports_reasoning_effort: false`, the model drops to `off` only even when known metadata lists `low`/`medium`/`high`. Levels absent from `reasoning_efforts` stay hidden, and Pi clamps a request for a hidden level down to the nearest advertised one. `xhigh` appears when the catalog names xAI's `xhigh` or `max` effort; Pi's own `max` level is never advertised for Grok.
 
@@ -815,7 +794,7 @@ Opt-in research using the active xAI model plus native web and X search tools. E
 }
 ```
 
-> **Note:** Every tool in this section makes a separate xAI request and can consume subscription allowances, credits, or rate limits. OAuth-backed Responses helpers use the session proxy; built-in `xai` API-key helpers use the public API. Image generation, image editing, and Grok voice are intentional OAuth transport exceptions: matching official Grok Build behavior, they send the OAuth bearer directly to the pinned public routes at `https://api.x.ai/v1/images/generations`, `https://api.x.ai/v1/images/edits`, `https://api.x.ai/v1/tts`, `https://api.x.ai/v1/stt`, the live `wss://api.x.ai/v1/stt` socket, and the realtime `wss://api.x.ai/v1/realtime` voice chat. See [xAI pricing](https://docs.x.ai/developers/pricing) for current rates.
+> Each tool makes a separate request that can consume subscription allowances, credits or rate limits. OAuth Responses helpers use the session proxy. API-key helpers, image generation and editing, video creation and polling, and voice use the [pinned public API routes](compatibility/grok-build-wire-protocol.md#pinned-route-and-header-matrix). Temporary video downloads receive no bearer token. See [xAI pricing](https://docs.x.ai/developers/pricing).
 
 ---
 
@@ -831,8 +810,8 @@ Opt-in research using the active xAI model plus native web and X search tools. E
 | Update | `pi update npm:pi-xai-oauth` |
 | Remove | `pi remove npm:pi-xai-oauth` |
 | List packages | `pi list` |
-| Set default model | `/model grok-4.6` (in TUI) |
-| Set thinking level | `/think high` (in TUI) |
+| Select an OAuth model | `/model xai-auth/grok-4.6` (in TUI) |
+| Set thinking level | `/thinking high` where available, or use Pi’s thinking shortcut |
 | Show subscription usage | `/xai-usage` (unofficial, explicit request) |
 | Export copyable usage CSV | `/xai-usage csv` (no automatic file writes) |
 | Manage optional usage status | `/xai-usage status on\|off` (off by default) |
@@ -875,13 +854,11 @@ Run `pi list` to verify the package is installed. If not:
 pi install npm:pi-xai-oauth
 ```
 
-Then run `pi /list-providers` — you should see `xai-auth` listed.
+Restart `pi` and open `/login` to look for the extension’s xAI OAuth entry. After signing in, run `pi --list-models xai-auth` from the shell to check available models.
 
 ### `422 "Failed to deserialize ... ModelInput"` with images
 
 This means xAI rejected a multimodal Responses `input` shape. Use the latest package version and restart pi or run `/reload`. The provider normalizes validated, bounded workspace-local `.png`/`.jpg` paths into `data:image/...;base64,...` URLs, adds image `detail`, moves system/developer text to top-level `instructions`, and rewrites image-bearing tool results so `function_call_output.output` stays text-only (xAI rejects arrays there).
-
-> **Fixed in repair**: Requests from other providers (DeepSeek, OpenAI Codex, etc.) no longer get mutated by the xAI sanitation hook.
 
 If you call `xai_generate_text` directly, `image_url` may be either:
 
@@ -909,7 +886,7 @@ Then, in the pi TUI:
 /login xai-auth
 ```
 
-This re-runs the full OAuth flow and replaces your stored tokens.
+To request a fresh grant, [decline credential reuse](#re-authenticating) when prompted.
 
 ### "No microphone recorder was found" or "recorded only silence"
 
@@ -929,7 +906,7 @@ On Bluetooth headsets such as AirPods, using the headset's microphone switches i
 
 The opt-in network tools can also run while Pi's built-in `xai` provider is active. Built-in SuperGrok/X Premium OAuth is tagged as a subscription session; a built-in xAI API key is tagged as `api-key` and sent only to the public `api.x.ai` route. `/xai-usage` remains OAuth-only and rejects API-key provenance.
 
-If you have the official Grok CLI installed and authenticated (`~/.grok/auth.json`), this package detects and reuses those credentials automatically.
+Startup can use fresh Grok CLI credentials from `~/.grok/auth.json` for catalog discovery. During `/login xai-auth`, Pi asks before reusing them.
 
 ### "Why is a model missing or still cached?"
 
@@ -951,30 +928,7 @@ In the pi TUI, the current model is shown in the status bar. You can also check 
 
 You have more than one copy of this extension installed. This commonly happens when updating from npm to a local checkout, or when switching between two local worktrees. pi refuses to load duplicate tool names.
 
-First inspect installed packages:
-
-```bash
-pi list
-```
-
-Then remove every duplicate `pi-xai-oauth` entry except the one you want to use.
-
-For local development from this checkout:
-
-```bash
-pi remove npm:pi-xai-oauth
-pi remove /path/to/old/pi-xai-oauth-copy
-pi install .
-```
-
-For normal npm usage:
-
-```bash
-pi remove /path/to/local/pi-xai-oauth-copy
-pi install npm:pi-xai-oauth
-```
-
-Restart pi after cleanup. `pi list` should show only one `pi-xai-oauth` entry.
+Follow the [single-copy installation instructions](#installation) for your chosen distribution. Restart Pi and verify that `pi list` shows exactly one copy.
 
 ---
 
@@ -1008,108 +962,59 @@ This removes the extension from pi's package list. Your stored OAuth tokens rema
 
 ## Agent Scaffolding
 
-This package ships with a modern scaffolding system designed for AI coding agents (2026 best practices).
-
-### Bootstrap Scaffolding
+From the root of the project you want to document, run the following once.
 
 ```bash
 npx pi-xai-oauth --scaffold
-# or
-npm run scaffold
 ```
 
-Generates a full agent harness:
+This creates missing `AGENTS.md` and `.scaffold/{plan,constraints,progress,context}.md` files in the current directory. It preserves existing files and skips Pi installation and settings changes. Add your project's verified commands and working examples. The notes are advisory and require manual updates.
 
-- `AGENTS.md` — Dedicated operations manual for AI agents
-- `.scaffold/` with persistent state:
-  - `plan.md` — Phased implementation roadmap
-  - `constraints.md` — Hard rules and safety gates
-  - `progress.md` — Live execution tracking
-  - `context.md` — Shared context for multi-agent workflows
-
-### Benefits
-
-- Dramatically reduces exploratory turns and token waste
-- Enables reliable long-running agentic tasks
-- External state files allow agents to resume across sessions
-- Built-in support for PARALLEL subagent delegation
-
-Use this in any new project to get the same professional harness.
+In a checkout of this package, `npm run scaffold` targets the checkout itself. To test generation without changing your own notes, run `npm run test:unit -- tests/setup/scaffold.test.ts`.
 
 ---
 
 ## Development
 
+This is a Pi extension and CLI. There is no development server. Use Node 24.8 or later in the 24.x line and the npm version pinned in [CI](.github/workflows/ci.yml). From a fresh checkout, use the committed npm lockfile.
+
 ```bash
-# Clone
 git clone https://github.com/BlockedPath/pi-xai-oauth.git
 cd pi-xai-oauth
-
-# Install deps
-npm install
-
-# Full deterministic gate: policy, Vitest suites, real Pi loader, and CLI smoke
+npm ci --strict-peer-deps
 npm test
-
-# Focused development commands
-npm run test:unit -- tests/oauth/browser-login.test.ts
-npm run test:unit -- -t "rejects raw codes"
-npm run test:watch
-
-# V8 coverage (text, JSON summary, and LCOV)
-npm run test:coverage
-
-# Run only the real Pi extension-loader integration smoke
-npm run test:loader
-
-# Check the real Pi version and isolated update dispatch
-npm run test:cli
-
-# Type-check production, tests, fixtures, and Vitest config with TypeScript 7
 npm run typecheck
-
-# Strict asynchronous error validation
-NODE_OPTIONS=--unhandled-rejections=strict npm test
-
-# Verify source/lock/range/registry/packed metadata and unsupported peers
-npm run compatibility:check
-
-# Repack, install, report, test, run the real-Pi e2e suite, and typecheck both exact Pi boundaries
-npm run compatibility:boundaries
-
-# Install local version in pi
-pi install .
-
-# Always work on a feature branch (per AGENTS.md)
-git checkout -b feature/your-task
+E2E_TELEMETRY_DISABLED=1 npm run test:e2e
 ```
+
+`npm test` runs policy checks, Vitest, the real Pi loader and isolated CLI update dispatch. The separate [RPC suite](tests/e2e/slash-commands.e2e.ts) starts a real Pi process in a temporary home and checks command registration and credential errors without a login, browser, microphone or model call.
+
+| Goal | Command |
+| --- | --- |
+| Run one OAuth suite | `npm run test:unit -- tests/oauth/browser-login.test.ts` |
+| Select a catalog regression | `npm run test:unit -- tests/catalog/cache.test.ts -t "invalidates stale entitlements"` |
+| Watch tests or measure V8 coverage | `npm run test:watch` or `npm run test:coverage` |
+| Check loading or CLI dispatch separately | `npm run test:loader` or `npm run test:cli` |
+| Verify metadata, registry, tarball, mirror and unsupported peers | `npm run compatibility:check` |
+| Install, test, run RPC and typecheck both exact packed Pi versions | `npm run compatibility:boundaries` |
+
+Work on a feature branch. The checks above do not require installing this checkout into your Pi profile. For a manual installation, [keep only one copy](#installation).
 
 ### Subscription-only OAuth routing smoke test
 
-Use an account with an active SuperGrok/subscription entitlement but **no API-team credits or spending limit configured**. Install this checkout once, authenticate through `xai-auth` in the pi TUI, then run one short streaming request for each model family:
+This optional check makes live requests. Use an authorized subscription account without API-team credits or a configured spending limit. With one copy of the checkout installed, [sign in to `xai-auth`](#authentication), then list the available models.
 
 ```bash
-pi remove npm:pi-xai-oauth && pi install .
-pi
+pi --list-models xai-auth
 ```
 
-Then, in the pi TUI:
-
-```text
-/login xai-auth
-```
-
-After login completes, from your shell run:
+For each entitled family you want to verify, substitute an ID from that list. For example, if Grok 4.6 is available, run the following from your shell.
 
 ```bash
-pi -p --model grok-4.6 "Reply exactly: OAUTH_PROXY_OK"
-pi -p --model grok-4.3 "Reply exactly: OAUTH_PROXY_OK"
-pi -p --model grok-4.20-0309-reasoning "Reply exactly: OAUTH_PROXY_OK"
-pi -p --model grok-build "Reply exactly: OAUTH_PROXY_OK"
-pi -p --model grok-composer-2.5-fast "Reply exactly: OAUTH_PROXY_OK"
+pi -p --provider xai-auth --model grok-4.6 "Reply exactly: OAUTH_PROXY_OK"
 ```
 
-Expected passing result for this manual smoke test: each command returns `OAUTH_PROXY_OK` without an API-team credit or spending-limit error. Then verify the separate direct Responses helper in a Grok 4.6 TUI session:
+Expect `OAUTH_PROXY_OK` without a credit or spending-limit error. To test the separate direct Responses helper, start `pi --provider xai-auth --model grok-4.6` with an entitled model. Enter these lines separately, using that same model ID.
 
 ```text
 /xai-tools enable xai_generate_text
@@ -1155,6 +1060,9 @@ pi-xai-oauth/
 │   ├── pi-versions.json      # Peer range plus exact minimum/latest CI policy
 │   └── grok-build-wire-protocol.md # Pinned xAI route/header review
 ├── tests/                     # Focused typed Vitest domain suites
+│   ├── e2e/                  # Offline Pi RPC fixture and slash-command tests
+│   ├── usage/                # Subscription lookup, CSV and status
+│   ├── videos/               # Creation, polling and download
 │   ├── fixtures/              # Isolated ExtensionAPI, OAuth, fetch, model, and temp fixtures
 │   ├── catalog/               # Normalization, authenticated fetch, and cache policy
 │   ├── oauth/                 # Browser/device/OIDC/refresh/cancellation/AuthStorage
@@ -1179,6 +1087,7 @@ pi-xai-oauth/
 │   ├── decisions/            # Package-scope and constrained-sampling ADRs
 │   ├── bridge-xai-tools.md   # xAI tools menu bridge protocol v1
 │   └── model-input-modalities.md
+├── e2e.config.ts             # Tools-only RPC target
 ├── vitest.config.mts         # Node isolation and measured V8 coverage floors
 ├── .scaffold/                # Persistent agent state (plan, progress, etc.)
 ├── AGENTS.md                 # AI agent operations manual
@@ -1189,51 +1098,13 @@ pi-xai-oauth/
 
 ### Compatibility updates and publishing
 
-`compatibility/pi-versions.json` is the single policy source for the peer range and exact CI endpoints. Normal development stays pinned exactly to the checked-in `latest` release; the minimum is tested only in a clean extracted tarball so the repository lock cannot mask version drift.
-
-When a new Pi patch appears inside the current range:
-
-1. Review both Pi package release notes.
-2. Evaluate it without changing the published claim: `node scripts/run-compatibility-matrix.js X.Y.Z --candidate`.
-3. If it passes, update `latest`, both exact Pi dev dependencies, and the lockfile together.
-4. Run `npm run compatibility:check` and `npm run compatibility:boundaries`, then record the result in CHANGELOG.
-
-For a new pre-1.0 minor line, keep the existing upper bound while running the candidate command. Widen the upper bound only after both Pi packages at that exact release pass the packed tests/typecheck and independent review. Preserve explicit holes for known-incompatible releases, such as Pi 0.85.0, and include them in strict peer-resolution negative checks alongside the lower and upper sentinels. If raising the minimum, move the older sentinel to the immediately previous published release and document the support break. Never widen based only on Dependabot, typecheck, or a lockfile refresh.
-
-Before publishing, first bump `package.json` and `package-lock.json` together and finalize CHANGELOG. Then validate the exact release tree:
-
-```bash
-npm test
-npm run typecheck
-npm run compatibility:check
-npm run compatibility:boundaries
-npm pack --dry-run --json
-git diff --check
-```
-
-Normal releases publish through [`.github/workflows/publish.yml`](.github/workflows/publish.yml) to both registries. npmjs uses trusted publishing, so no long-lived npm token is stored in GitHub: configure `pi-xai-oauth` on npmjs.com with GitHub owner `BlockedPath`, repository `pi-xai-oauth`, workflow filename `publish.yml`, no environment, and `npm publish` enabled. GitHub Packages uses the repository-scoped `GITHUB_TOKEN` with `packages: write`; no additional GitHub secret is required.
-
-The workflow creates `@blockedpath/pi-xai-oauth` from the already validated canonical tarball by changing only its package name and registry. CI verifies that the mirror retains the same version, repository, peer dependencies, setup behavior, and contents. Both publish steps are idempotent so a failed second registry can be retried without attempting to overwrite the successful first publication. GitHub Packages creates the mirror privately on its first publication and exposes no npm-publish option for public visibility, so a package administrator must make it public once from the package settings UI; later versions retain the package's configured visibility.
-
-After the release PR is merged, create and publish a non-prerelease GitHub Release whose tag exactly matches `v` plus the version in `package.json` (for example, `v1.4.2`). The workflow refuses tags not contained in `main`, reruns the full release gates and exact packed boundaries, and then publishes npmjs with OIDC provenance plus the GitHub Packages mirror.
-
-```bash
-git switch main
-git pull --ff-only origin main
-git tag v1.4.2
-git push origin v1.4.2
-gh release create v1.4.2 --verify-tag --generate-notes
-
-# Users update the distribution they installed with one of:
-# pi update npm:pi-xai-oauth
-# pi update npm:@blockedpath/pi-xai-oauth
-```
+Follow the [Pi compatibility review](CONTRIBUTING.md#pi-compatibility-and-release-changes) before changing [the version policy](compatibility/pi-versions.json). The [release checklist](RELEASING.md) covers versioning, validation, tagging and publication to both registries through [the release workflow](.github/workflows/publish.yml).
 
 ---
 
 ## Contributing
 
-PRs welcome! If you find issues or want to improve the OAuth flow, feel free to open an issue or pull request on [GitHub](https://github.com/BlockedPath/pi-xai-oauth).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports, pull requests and review requirements.
 
 ---
 *Powered by Grok 4.6 — flagship reasoning, agentic coding, and the full xAI API.*

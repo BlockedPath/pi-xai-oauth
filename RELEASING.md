@@ -19,10 +19,12 @@ npm version patch --no-git-tag-version
 
 Update `CHANGELOG.md` and any affected documentation. Confirm that `package.json` and `package-lock.json` contain the same new version.
 
-Run the release gates:
+Use the [development toolchain](README.md#development) and run the release gates from the checkout root. The compatibility check includes the scoped mirror verifier.
 
 ```bash
+npm test
 NODE_OPTIONS=--unhandled-rejections=strict npm test
+npm run test:coverage
 npm run typecheck
 npm run compatibility:check
 npm run compatibility:boundaries
@@ -77,7 +79,7 @@ The workflow will:
 4. Publish that tarball to npmjs through trusted publishing.
 5. Derive and publish the scoped GitHub Packages mirror with `GITHUB_TOKEN`.
 
-The existing GitHub package visibility remains public for later versions.
+For initial setup, configure npm trusted publishing for `BlockedPath/pi-xai-oauth`, workflow `publish.yml`, no environment, with `npm publish` enabled. The mirror uses the repository's `GITHUB_TOKEN` with `packages: write`. After first publication a package administrator must make the GitHub package public in its settings. Later versions retain its visibility.
 
 ## 5. Verify both publications
 

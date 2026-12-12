@@ -8,25 +8,19 @@ pi-xai-oauth is a pi-package that registers the optional xAI OAuth provider (`xa
 
 Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `extensions/xai/catalog/` → provider registration in `extensions/xai-oauth.ts` → browser PKCE or bounded device authorization in `extensions/xai/oauth.ts` / `extensions/xai/device-auth.ts` → pinned browser OIDC/JWKS validation in `extensions/xai/oidc.ts` → streaming via xAI API helpers in `extensions/xai/responses/`; explicit revision-pinned subscription usage lives in `extensions/xai/usage.ts`; Grok voice dictation and the opt-in TTS/STT tools live in `extensions/xai/voice/`.
 
-## Key Commands (Exact, Copy-Paste Ready)
+## Start here
 
-- Install / setup: `node bin/setup.js` or `npm run setup`
-- Install as pi extension: `pi install npm:pi-xai-oauth`
-- Explicit usage CSV export in Pi TUI/RPC: `/xai-usage csv` (normalized fields only, copyable output, no automatic file writes or status opt-in)
-- Grok voice dictation in Pi TUI/RPC: `/xai-voice [language|auto] [live|clip]`, Ctrl+Space, or F8 (needs a system recorder, a real microphone, and xAI OAuth; not runnable headless)
-- Grok voice chat in Pi TUI/RPC: `/xai-talk [eve|ara|rex|sal|leo] [duplex] [context]` (needs a recorder, an audio player, speakers or headphones, and xAI OAuth; not runnable headless)
-- Full policy/unit/loader/CLI gate: `npm test`
-- Focused Vitest suite: `npm run test:unit -- tests/oauth/browser-login.test.ts`
-- V8 coverage: `npm run test:coverage`
-- Real Pi RPC e2e suite: `npm run test:e2e` (spawns `pi --mode rpc` with only this extension in an isolated HOME; offline, no credentials, no model calls; needs Node ^22.22.3 or >=24.8, so it stays out of `npm test` and runs in the exact-version boundary jobs instead)
-- Real Pi loader smoke: `npm run test:loader`
-- Real Pi version and isolated update-dispatch smoke: `npm run test:cli`
-- Run TypeScript: `npm run typecheck` (production, tests, fixtures, config)
-- Verify Pi policy/package metadata: `npm run compatibility:check`
-- Verify exact packed Pi boundaries: `npm run compatibility:boundaries`
-- Verify the scoped GitHub Packages mirror: `node scripts/verify-github-package.js`
-- Evaluate an unadvertised Pi candidate: `node scripts/run-compatibility-matrix.js X.Y.Z --candidate`
-- Git: Always work on feature branches and confirm the active branch before edits.
+1. Read this file and [README.md](README.md#development). Run `git status --short --branch` before edits. Use the existing task branch or create a feature branch from the intended base. Preserve unrelated changes.
+2. Check `.scaffold/plan.md` and the latest progress entry against the current task and branch. Historical notes do not grant permission to publish, merge or access live accounts.
+3. Read `extensions/xai-oauth.ts`, the affected domain and `bin/setup.js`. This is one npm package with a Pi extension and CLI. There is no app server to start.
+4. Follow the checked-in npm lockfile and [CI toolchain](.github/workflows/ci.yml). Install development dependencies with `npm ci --strict-peer-deps` in a fresh checkout. `npm run setup` installs the published package into Pi and can change user settings. Use `node bin/setup.js --help` for inspection.
+
+## Choose the smallest relevant check
+
+- Run `npm run test:unit -- <path>` on a suite below. For example, `npm run test:unit -- tests/usage/csv.test.ts tests/usage/csv-command.test.ts` covers CSV formatting and command output without the e2e runner. Use `npm test` for policy, Vitest, real loader and CLI checks, plus `npm run typecheck` for strict TypeScript. See [development commands](README.md#development) for coverage and individual checks.
+- If installed, use the e2e skill for RPC integration work or runner failures. For Pi command integration, run `E2E_TELEMETRY_DISABLED=1 npm run test:e2e`. Use the tools-only fixture in `tests/e2e/pi-rpc.ts` and the example in `tests/e2e/slash-commands.e2e.ts`. Keep this separate from unit tests. No browser engine, agent login, real credentials or model calls are needed.
+- For peer or package changes, run `npm run compatibility:check` and `npm run compatibility:boundaries`. See [candidate review](CONTRIBUTING.md#pi-compatibility-and-release-changes) before widening support.
+- Live login, subscription calls and microphone or speaker tests require explicit scope and a suitable environment. Use isolated fixtures by default.
 
 ## Architecture & Boundaries (MUST / MUST NOT)
 
@@ -53,6 +47,7 @@ Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `ext
 - Keep `tests/`, its fixtures, `vitest.config.mts`, `e2e.config.ts`, and `tsconfig.json` inside the packed tarball; `scripts/run-compatibility-matrix.js` extracts the pack and runs `npm test`, `npm run test:e2e` (telemetry disabled), and `npm run typecheck` inside it, so excluding them silently breaks both exact-Pi boundary jobs
 - Keep normal Pi dev dependencies exact at the policy's latest tested release and review candidate releases before widening support
 - Resolve `x-userid` transiently from the pinned authenticated CLI-proxy `/user` endpoint before any billing request
+- Keep `/xai-usage csv` copyable and limited to normalized fields. Never write a file or enable status as a side effect.
 - Keep `/xai-usage` explicit, and keep its optional status off by default, session-scoped, bounded, and inactive outside xAI models
 - Send Grok voice audio and text only to the pinned `wss://api.x.ai/v1/stt`, `https://api.x.ai/v1/stt`, and `https://api.x.ai/v1/tts` routes with the OAuth (or built-in `xai` API-key) bearer; keep dictation audio in memory, stream it only in explicitly started live mode, upload clip-mode audio only after the user chooses to transcribe, never upload silent clips, and check credentials before opening the microphone
 - Keep `/xai-talk` on the pinned `wss://api.x.ai/v1/realtime` route with the bearer only on the handshake; stream microphone audio without retaining it, default to half-duplex, expose no tools to the voice model, and send Pi session text only on the explicit `context` opt-in
@@ -76,74 +71,21 @@ Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `ext
 - Touch unrelated extensions or skills
 - Skip error handling on OAuth refresh
 
-## File Structure & Wayfinding
+## Working examples
 
-```
-pi-xai-oauth/
-├── bin/
-│   └── setup.js          # Installer + settings seeder (native xai default when unset)
-├── extensions/
-│   ├── xai-oauth.ts      # Thin entrypoint: provider registration + tool orchestration
-│   └── xai/              # Focused implementation modules
-│       ├── catalog/      # Authenticated catalog selection (index.ts), codec, atomic token-free cache
-│       ├── constants.ts  # URLs, defaults, OAuth/catalog constants
-│       ├── models.ts     # Curated fallback/known metadata + compatibility helpers
-│       ├── oauth.ts      # Browser/device selection, PKCE login, refresh, callback helpers
-│       ├── oauth-http.ts # Bounded pinned browser OAuth JSON transport
-│       ├── device-auth.ts # Pinned device initiation + bounded cancellable polling
-│       ├── oidc.ts       # Pinned browser discovery/JWKS + ID-token validation
-│       ├── auth.ts       # Credential reuse + token resolution helpers
-│       ├── abort.ts      # Shared AbortSignal and timeout helpers
-│       ├── bounded-body.ts # Deadline- and size-bounded response reads
-│       ├── text.ts       # Responses text and safe error/status extraction
-│       ├── pi-host.ts    # Narrow structural views of Pi host surfaces (valid across the peer range)
-│       ├── responses/    # xAI request/stream helpers (index.ts), payload + vision-input normalization, stream/redirect mechanics
-│       ├── routing.ts    # Credential-aware Responses/Images endpoint routing
-│       ├── wire.ts       # Route-aware headers, scrubbing, identity, safe errors
-│       ├── images.ts     # Image-input normalization + inline transport budgets
-│       ├── image-edit.ts # Bounded pinned image-edit orchestration
-│       ├── image-to-video.ts # Image-to-video create/poll orchestration
-│       ├── video-download.ts # DNS/IP-pinned MP4 download
-│       ├── vision-routing.ts # Opt-in vision routing for text-only entitlements
-│       ├── media/        # Reusable strict media/path/compression/storage primitives
-│       ├── usage.ts      # Explicit bounded identity-first subscription usage command/status
-│       ├── voice/        # /xai-voice dictation, /xai-talk, shared overlay/editor helpers (tui.ts), recorder walk, pinned TTS/STT clients, audio sniffing
-│       └── tools/        # Custom xAI tools + collision-free Grok-native adapters
-├── compatibility/
-│   ├── pi-versions.json # Peer range plus exact minimum/latest matrix policy
-│   └── grok-build-wire-protocol.md # Pinned xAI route/header review procedure
-├── tests/                    # Focused typed Vitest domain suites + isolated fixtures
-│   └── e2e/                  # e2e runner suites (*.e2e.ts) over a real Pi RPC session
-├── e2e.config.ts             # e2e runner config (tools-only target; agent model unused by current suites)
-├── vitest.config.mts         # Node isolation and measured V8 coverage floors
-├── scripts/
-│   ├── verify-extension-loader.mjs # Small real Pi loader smoke
-│   ├── verify-pi-cli.mjs # Real version + isolated self/extension update dispatch
-│   ├── verify-compatibility.js # Policy/range/registry/pack/unsupported-peer checks
-│   ├── prepare-github-package.js # Exact scoped mirror staging for GitHub Packages
-│   ├── verify-github-package.js # Mirror name/registry/version/setup parity gate
-│   └── run-compatibility-matrix.js # Clean packed exact-version test/e2e/typecheck runner
-├── .github/workflows/
-│   └── ci.yml           # PR/main policy, exact Pi boundary matrix, stable `Pi compatibility` summary check
-├── package.json
-├── tsconfig.json
-├── .pi-lens.json         # Disables agent formatter/autofix mutations (no repo formatter)
-├── README.md
-├── AGENTS.md             # This file
-└── .scaffold/            # Persistent agent state (auto-generated on init)
-    ├── plan.md
-    ├── constraints.md
-    ├── progress.md
-    ├── context.md
-    └── (custom overrides here)
-```
+Paths in the middle column are relative to `extensions/xai/` unless marked as root. See the [full project tree](README.md#project-structure).
 
-Start any task by reading:
-
-1. `extensions/xai-oauth.ts` (provider entrypoint)
-2. Relevant `extensions/xai/` domain module for the task
-3. `bin/setup.js`
-4. This AGENTS.md
+| Task | Implementation | Start with |
+| --- | --- | --- |
+| Install defaults or generate guidance | root `bin/setup.js` | `tests/setup/settings.test.ts`, `tests/setup/scaffold.test.ts` |
+| Change a login flow | `oauth.ts`, `device-auth.ts`, `oidc.ts` | `tests/oauth/browser-login.test.ts`, `tests/oauth/device-polling.test.ts`, `tests/oauth/oidc.test.ts` |
+| Refresh entitlements or handle model changes | `catalog/index.ts`, `models.ts`, root `extensions/xai-oauth.ts` | `tests/fixtures/models-v2/`, `tests/provider/catalog-lifecycle.test.ts`, `tests/catalog/reasoning-parity.test.ts` |
+| Change Responses payloads or routing | `responses/payload.ts`, `responses/index.ts`, `routing.ts`, `wire.ts` | `tests/responses/payload.test.ts`, `tests/responses/routing.test.ts`, `tests/responses/reasoning-replay.test.ts` |
+| Change inline media or downloads | `responses/vision-input.ts`, `media/image-info.ts`, `video-download.ts` | `tests/images/compaction.test.ts`, `tests/responses/images.test.ts`, `tests/videos/video-download.test.ts` |
+| Change a tool or its opt-in | `tools/commands.ts`, `tools/model-scope.ts`, `tools/custom-tools.ts` | `tests/tools/commands.test.ts`, `tests/tools/model-scope.test.ts` |
+| Change usage CSV | `usage.ts` | `tests/usage/csv.test.ts`, `tests/usage/csv-command.test.ts` |
+| Change voice controls | `voice/tui.ts`, `voice/dictation.ts`, `voice/talk.ts` | `tests/voice/dictation.test.ts`, `tests/voice/talk.test.ts` |
+| Change package contents | root `.npmignore`, `scripts/verify-compatibility.js` | `tests/compatibility/pack-verifier.test.ts` |
 
 ## Style & Quality Rules
 
@@ -182,27 +124,9 @@ When complex work is needed:
 3. Save outputs to `.scaffold/` files
 4. Review with `reviewer` agent before implementation
 
-## Persistent State (Use These Files)
+## Handoff and cloud workspaces
 
-- `.scaffold/plan.md` — Current implementation plan with steps and owners
-- `.scaffold/constraints.md` — Hard rules and boundaries
-- `.scaffold/progress.md` — What has been done + next actions
-- `.scaffold/context.md` — Shared context for handoff between agents
-
-## Next Steps When Starting Fresh
-
-1. Read this AGENTS.md + README.md
-2. Run `git checkout -b feature/your-task`
-3. Check `.scaffold/plan.md` for current work
-4. Use parallel subagents for heavy lifting
-
-This file should be updated whenever architecture, commands, or rules change.
-
-## Cursor Cloud specific instructions
-
-This repo is a **pi extension package (a library/CLI), not a standalone server**. There is nothing to "boot" — dependency install happens automatically via the startup update script (`npm ci`). Node engine note: the pi peer deps request Node `>=22.19.0` and the pod ships `22.14.0`, so `npm ci` prints `EBADENGINE` warnings; these are non-blocking — typecheck, tests, and extension load all pass.
-
-- Build / typecheck gate: `npm run typecheck` (`tsc --noEmit`). There is **no separate lint tool** configured; typecheck is the static gate.
-- Tests: `npm test` runs compatibility policy, focused Vitest regressions, the real Pi loader, and isolated CLI version/update-dispatch checks. Use `npm run test:coverage` for V8 output and `npm run test:unit -- <path> -t <name>` for focus.
-- Running the "app": full end-to-end use (`pi`, `/login xai` and/or `/login xai-auth`, live Grok streaming) needs the external `pi` CLI, an interactive browser OAuth flow, and a real xAI/Grok account, so it is **not runnable headless** here. Offline behavior lives in focused `tests/` suites with isolated fixtures; `npm run test:loader` exercises the real Pi loader without live xAI access. Catalog fixtures live under `tests/fixtures/models-v2/`.
-- Any temporary demo script that imports deps must live inside the repo root (so it resolves `node_modules`), not `/tmp`.
+- Keep task steps and owners in `.scaffold/plan.md`, boundaries in `.scaffold/constraints.md`, results and next actions in `.scaffold/progress.md` and handoff context in `.scaffold/context.md`. Label superseded work as historical.
+- In Cursor Cloud, verify `node --version`, `npm --version` and installed dependencies before relying on a preconfigured workspace. Use the CI Node line for the full suite.
+- Keep temporary demo scripts that import dependencies inside the repo root for module resolution. Remove only your own temporary files.
+- Update this file when architecture, commands or rules change.

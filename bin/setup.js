@@ -2,7 +2,7 @@
 
 /**
  * pi-xai-oauth — One-command installer for xAI tools/usage + optional OAuth catalog
- * Enhanced with --scaffold support for 2026 agent best practices
+ * --scaffold writes project guidance independently of Pi installation.
  */
 
 const { execSync } = require("child_process");
@@ -272,21 +272,20 @@ function printNextSteps(nonInteractive = false) {
     console.log("Next steps:\n");
     console.log(`   ${color("1.", "bold")} Authenticate for chat (Pi built-in xAI):`);
     console.log(`      ${color("pi", "cyan")}`);
-    console.log("      Then run /login xai\n");
+    console.log("      Then run /login xai if supported. On older Pi, use the /login menu.\n");
     console.log(`   ${color("2.", "bold")} Optional package-owned OAuth catalog/stream:`);
-    console.log("      Run /login xai-auth only if you want this package's Responses catalog.");
+    console.log("      For this package's Responses catalog, choose xai-auth in /login.");
     console.log("      Prefer browser (default) or device code.\n");
     console.log(`   ${color("3.", "bold")} Use package tools and subscription usage on either provider:`);
     console.log("      /xai-tools   — opt-in network tools (web/X search, images, etc.)");
     console.log("      /xai-usage   — SuperGrok subscription usage\n");
-    console.log(`   ${color("4.", "bold")} Start chatting with ${DEFAULT_XAI_MODEL} (default model)`);
-    console.log(`      ${color("pi", "cyan")}\n`);
+    console.log(`   ${color("4.", "bold")} Check the selected provider and model with /model`);
+    console.log();
   } else {
     console.log("Package tools and /xai-usage are installed. Chat defaults to Pi's built-in xAI provider when unset.\n");
   }
 
-  console.log("You now have access to powerful reasoning, coding models, and long context!\n");
-  console.log("Bonus tools available:");
+  console.log("Optional tools available through /xai-tools:");
   console.log("   • xai_generate_text     — Generate text with full reasoning");
   console.log("   • xai_multi_agent       — Multi-agent research with web/X tools");
   console.log("   • web_search            — Native xAI web search");
@@ -300,150 +299,59 @@ function printNextSteps(nonInteractive = false) {
   console.log(`   Update later: ${color(`pi update ${NPM_SPEC}`, "yellow")}\n`);
 }
 
-function printScaffoldHeader() {
-  console.log(`\n${color("🛠️  Agent Scaffolding", "cyan")} — ${color("2026 best practices for pi agents", "bold")}\n`);
-  console.log("   Bootstraps AGENTS.md + .scaffold/ persistent state harness for reliable multi-agent work.\n");
-}
-
 function generateScaffold(nonInteractive = false) {
-  printScaffoldHeader();
-  console.log(color("🛠️  Generating enhanced agent scaffolding (2026 best practices)...", "cyan"));
-
-  const scaffoldDir = path.join(process.cwd(), ".scaffold");
-  const date = new Date().toISOString().split("T")[0];
-  let branch = "feature/your-task";
-  try {
-    branch = execSync("git rev-parse --abbrev-ref HEAD", { stdio: "pipe", encoding: "utf8" }).trim();
-  } catch {}
-  let projectName = "pi-package";
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
-    if (pkg.name) projectName = pkg.name;
-  } catch {}
-  // projectName and branch now dynamic
-
   const templates = {
-    "plan.md": `# Implementation Plan: Enhanced Agent Scaffolding
+    ".scaffold/plan.md": `# Implementation plan
 
-**Project:** ${projectName}
-**Branch:** ${branch}
-**Date:** ${date}
+- [ ] Confirm the goal, scope and acceptance criteria.
+- [ ] Identify the working example and tests for the affected area.
+- [ ] Make the change and verify the result.
+`,
+    ".scaffold/constraints.md": `# Constraints
 
-## Phase 1: Foundation
-- [ ] Run setup with --scaffold
-- [ ] Customize this plan
+- Read applicable project instructions before editing. Preserve existing approval rules and safety limits.
+- Never commit credentials or include secrets in notes.
+- In Git repositories, confirm the feature branch and preserve unrelated work.
+- Record project-specific constraints here. Investigate tool and subagent failures before proceeding.
+- Review the diff and obtain any required approvals before merging.
+`,
+    ".scaffold/progress.md": `# Progress
 
-## Phase 2: Persistent State
-- [ ] Review constraints.md
-- [ ] Update progress.md after each step
+Record completed work, commands run, results and remaining steps after each significant change.
+`,
+    ".scaffold/context.md": `# Handoff
 
-## Next
-Use parallel subagents and keep this plan updated.
+Record the task, working directory, relevant paths, decisions and open questions.
+Verify the current checkout before resuming earlier work.
+`,
+    "AGENTS.md": `# Project instructions
 
-This harness follows 2026 best practices for reliable agentic work.`,
-    
-    "constraints.md": `# Constraints & Safety Rules
+Check the repository documentation, manifests, lockfiles and CI for the project's setup and test commands.
+Add verified commands and links to working examples here.
 
-## Hard Boundaries (MUST NOT)
-- Never commit API keys, tokens, or secrets
-- Never skip feature branches
-- Never ignore subagent failures or tool errors
-
-## MUST
-- Always read AGENTS.md before starting work
-- Update .scaffold/progress.md after every significant step
-- Prefer PARALLEL subagent mode for independent tasks
-- Use external state files for long-running work
-
-## Tool Rules
-- Specify cwd when relevant
-- Run reviewer before final merges
-- Keep context lean with vertical slices where possible`,
-    
-    "progress.md": `# Execution Progress
-
-**Project:** ${projectName}
-**Branch:** ${branch}
-**Started:** ${date}
-
-## Completed
-- [x] Created new branch
-- [x] Parallel agent research + recon
-- [x] Generated AGENTS.md
-- [x] Generated .scaffold/ persistent state files
-- [x] Enhanced bin/setup.js with --scaffold support
-
-## In Progress
-- [ ] Customize templates for this project
-- [ ] Implement additional phases from plan.md
-
-## Next
-Run \`node bin/setup.js --scaffold\` in new projects to bootstrap this harness.
-
-Update this file frequently.`,
-
-    "context.md": `# Shared Agent Context
-
-**Project:** ${projectName}
-**Branch:** ${branch}
-**Date:** ${date}
-
-## Key Context
-- This project provides xAI OAuth + ${DEFAULT_XAI_MODEL} for pi agents.
-- Use subagent tool for delegation.
-- Persistent state lives in .scaffold/.
-
-## Current Focus
-See plan.md for active phases.
-
-Update as work progresses.`
+- Review .scaffold/constraints.md before editing.
+- Keep the task and acceptance criteria in .scaffold/plan.md.
+- Update .scaffold/progress.md after each major step.
+- Leave handoff notes in .scaffold/context.md.
+`,
   };
 
   try {
-    if (!fs.existsSync(scaffoldDir)) {
-      fs.mkdirSync(scaffoldDir, { recursive: true });
-      console.log(color("   + Created .scaffold/ directory", "green"));
+    fs.mkdirSync(".scaffold", { recursive: true });
+    if (!fs.lstatSync(".scaffold").isDirectory()) {
+      throw new Error("Expected a local .scaffold directory.");
     }
-
-    Object.entries(templates).forEach(([filename, content]) => {
-      const filePath = path.join(scaffoldDir, filename);
-      if (!fs.existsSync(filePath)) {
-        fs.writeFileSync(filePath, content, "utf8");
+    for (const [filename, content] of Object.entries(templates)) {
+      try {
+        fs.writeFileSync(filename, content, { flag: "wx" });
         console.log(color(`   + Generated ${filename}`, "green"));
-      } else {
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
         console.log(color(`   (Skipped existing ${filename})`, "yellow"));
       }
-    });
-
-    // Generate basic AGENTS.md if missing
-    const agentsPath = path.join(process.cwd(), "AGENTS.md");
-    if (!fs.existsSync(agentsPath)) {
-      const basicAgents = `# AGENTS.md — AI Agent Operations Manual
-
-> For AI coding agents. Human docs in README.md.
-
-## Project
-pi-xai-oauth — xAI OAuth provider for pi framework.
-
-## Commands
-- Scaffold: node bin/setup.js --scaffold
-- Install: pi install ${NPM_SPEC}
-
-## Workflow
-- Always use feature branches
-- Use subagent with PARALLEL for research/planning
-- Track everything in .scaffold/
-
-See .scaffold/plan.md for current roadmap.`;
-      fs.writeFileSync(agentsPath, basicAgents, "utf8");
-      console.log(color("   + Generated AGENTS.md", "green"));
     }
-
-    console.log(color("\n✅ Scaffolding generation complete!", "green"));
-    console.log("   Ready for multi-agent workflows with persistent state.\n");
-
     if (!nonInteractive) {
-      console.log("Next: Customize the generated files and start using parallel subagents.\n");
+      console.log("Review the guidance and add this project's commands to AGENTS.md.");
     }
   } catch (err) {
     console.error(color("\n❌ Scaffolding generation failed:", "red"), err.message);
@@ -455,11 +363,11 @@ function printHelp() {
   console.log(`\n${color("pi-xai-oauth", "cyan")} — CLI for xAI tools/usage setup and agent scaffolding\n`);
   console.log("Usage:");
   console.log(`  npx ${PACKAGE_NAME}              Install package + seed native xAI chat defaults when unset`);
-  console.log(`  npx ${PACKAGE_NAME} --scaffold   Generate .scaffold/ harness in current project`);
+  console.log(`  npx ${PACKAGE_NAME} --scaffold   Create missing AGENTS.md and .scaffold/ notes here`);
   console.log(`  npx ${PACKAGE_NAME} --yes        Non-interactive / automated mode`);
   console.log(`  npx ${PACKAGE_NAME} --help       Show this help\n`);
   console.log("Examples:");
-  console.log(`  npx ${PACKAGE_NAME} --scaffold   # in any pi project to add agent harness\n`);
+  console.log(`  npx ${PACKAGE_NAME} --scaffold   # run from the target project root\n`);
 }
 
 function main() {
