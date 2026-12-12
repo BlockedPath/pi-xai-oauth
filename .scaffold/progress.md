@@ -1,3 +1,8 @@
+# Release 1.7.5 — 2026-12-12
+
+- Prepared the patch release from `0408807` for the scaffold and packaging fixes in #314. Both registries use the existing GitHub release workflow.
+- Local release gates passed, including 1,138 unit tests in normal and strict mode, coverage, typecheck, mirror parity and both packed Pi boundaries with all seven RPC tests each.
+
 # Instruction and setup audit — 2026-12-12
 
 - Reviewed the single tracked npm package, inherited instructions, local skill, CI, setup templates and packed output on `codex/update`. Baseline tests, typecheck and offline RPC passed.
