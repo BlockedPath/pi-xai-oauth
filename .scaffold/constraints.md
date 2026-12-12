@@ -1,3 +1,5 @@
+> Archived Pi 1.0.0 work (merged in #228). For current instructions see [AGENTS.md](../AGENTS.md) and [Pi policy](../compatibility/pi-versions.json).
+
 # Pi 1.0.0 Compatibility Constraints
 
 - Preserve all existing supported Pi intervals and the known-broken 0.85.0 exclusion.

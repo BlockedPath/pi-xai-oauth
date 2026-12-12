@@ -1,7 +1,7 @@
 # Issue #68 assertion-parity inventory
 
 This checklist was created **before any production or test migration edit** on
-`feature/issue-68-vitest-suites`. It inventories the current `main` regression
+`feature/issue-68-vitest-suites`. It inventories the original `main` regression
 surface and assigns every assertion group to a focused destination. Legacy
 behavior verifiers may be deleted only after every row is checked and the
 replacement tests pass alongside the legacy verifier.
@@ -32,7 +32,7 @@ replacement tests pass alongside the legacy verifier.
   `scripts/run-compatibility-matrix.js`: retained plain-Node package/policy
   integration gates.
 
-## Current assertion map
+## Assertion map at migration
 
 ### Catalog and cache — 72 assertions
 
@@ -132,6 +132,8 @@ replacement tests pass alongside the legacy verifier.
 | registered critique/deep-research behavior and common disabled guard | schemas and request shapes are covered explicitly rather than only registration | `tests/tools/custom-tools.test.ts` | [x] |
 
 ### Cursor/Grok CLI shims
+
+The table records the migration destinations at the time. The Cursor shims have since been retired. For current adapters see [Grok-native tools](../../tests/tools/grok-native.test.ts) and [argument normalization](../../tests/tools/grok-native-args.test.ts).
 
 | Legacy source | Behavior preserved | Destination | Status |
 |---|---|---|---|

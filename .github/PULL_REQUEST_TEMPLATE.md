@@ -15,8 +15,11 @@ Fixes # (issue)
 
 Please describe the tests that you ran to verify your changes. Provide instructions so we can reproduce.
 
-- [ ] Test A
-- [ ] Test B
+- [ ] `npm test` and `npm run typecheck`
+- [ ] `npm run compatibility:boundaries` for both packed Pi versions
+- [ ] For package or dependency changes, `npm run compatibility:check` and the checks in `CONTRIBUTING.md`
+
+List skipped checks and why. Redact credentials and private session data from output.
 
 ## Checklist:
 

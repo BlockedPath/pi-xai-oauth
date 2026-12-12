@@ -1,21 +1,11 @@
-# Security Policy
+# Security
 
-## Supported Versions
+## Version information
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+The [Pi compatibility policy](compatibility/pi-versions.json) describes which Pi releases work with this extension. This repository does not specify a separate security maintenance schedule for extension releases.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Keep vulnerability details private. Check the [repository’s Security tab](https://github.com/BlockedPath/pi-xai-oauth/security) for a private reporting option. If none is available, ask the maintainers for a private contact without disclosing the issue publicly.
 
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Include the affected package and Pi versions and a minimal reproduction using synthetic data. Omit credentials, authorization URLs, device codes, session files, private media and raw authenticated requests or responses.
