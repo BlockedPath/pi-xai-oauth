@@ -6,6 +6,18 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 
 ## Unreleased
 
+## 1.7.5 - 2026-12-12
+
+### Fixed
+
+- `--scaffold` creates only missing guidance files. It skips existing files and dangling file links, and refuses a symlinked `.scaffold` directory.
+- Generated notes no longer assume the target project uses xAI, recommend commands from this checkout or mark work complete before it starts.
+- Package archives exclude local `.codex/` configuration and Pi session media under the repository's `pi-xai-oauth/` directory.
+
+### Changed
+
+- Clarify setup defaults, OAuth provider selection, thinking controls and offline verification. Pi compatibility is unchanged.
+
 ## 1.7.4 - 2026-11-28
 
 ### Fixed
