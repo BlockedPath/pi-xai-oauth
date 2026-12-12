@@ -54,7 +54,7 @@
   "devDependencies": {
     "@ai-sdk/openai": "^4.0.0",
     "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.9.0",
     "@types/node": "^26.0.0",
     "@vitest/coverage-v8": "5.1.1",
     "ai": "^7.0.0",
