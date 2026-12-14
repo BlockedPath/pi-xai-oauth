@@ -1,3 +1,10 @@
+# Pi 1.8–1.10 support & dependency audit — 2026-12-14
+
+- Audited all 6 open Dependabot PRs (`#308`–`#313`): rebased and merged `#311` (`ai` 7.1.3), `#310` (`@types/node` 26.6.12), `#308` (`vitest` / `@vitest/coverage-v8` 5.1.2), `#309` (`@ai-sdk/openai` 4.0.133), and `#312` (`e2e` 0.26.1); closed `#313` (policy violation / split Pi peers).
+- Merged `#316` adding dev-only `overrides` for `cross-spawn` (`^7.1.2`) and `minimatch` (`^11.0.10`), clearing all 5 Dependabot security alerts (`npm audit`: 0 vulnerabilities).
+- Reviewed Pi `1.8.0`, `1.9.0`, `1.9.1`, and `1.10.0` changelogs (`getShellConfig`, `SessionManager.open`, `openrouter-images`, `codemode` `reachesTools` are unused here; built-in `xai` thinking levels unchanged) and ran clean packed candidate checks at `1.8.0`, `1.9.1`, and `1.10.0` (all passed).
+- Widening aligned Pi 1.x peer interval to `>=1.0.0 <1.11.0`, moving `policy.latest` and exact Pi dev dependencies to `1.10.0`, and setting `1.11.0` as the new upper sentinel on `chore/support-pi-1.10`.
+
 # Release 1.7.5 — 2026-12-12
 
 - Prepared the patch release from `0408807` for the scaffold and packaging fixes in #314. Both registries use the existing GitHub release workflow.
