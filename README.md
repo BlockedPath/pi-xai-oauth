@@ -39,9 +39,9 @@ Low reasoning is a latency trade-off, **not** the separately priced **Grok 4.7 F
 
 This package adds xAI's **account-specific OAuth model catalog** to pi, with **Grok 4.6** as the offline fallback/default, proper OAuth login, automatic token refresh, and a suite of custom xAI tools (`xai_generate_text`, `web_search`, `xai_x_search`, etc.). The normalized cache remains exact; registration may additionally expose narrowly verified compatibility routes such as Grok 4.3 and Composer only while their required authenticated entitlement source is present. Entitled accounts that still receive `grok-4.5` keep that model as a first-class catalog entry.
 
-> **Latest release:** `pi-xai-oauth` **1.7.5** fixes `--scaffold` so it preserves existing guidance and generates project-neutral notes. Package archives now exclude local Codex configuration and Pi session media. See [Updating](#updating) for the command for your installation.
+> **Latest release** — `pi-xai-oauth` **1.7.6** adds support for Pi 1.8, 1.9, and 1.10. See [Updating](#updating) for the command for your installation.
 >
-> **Compatibility:** 1.7.5 supports aligned `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` versions `>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.8.0`, with exact tested boundaries at 0.80.1 and 1.7.0. Pi 0.85.0 remains explicitly excluded and unreviewed 0.99 releases stay unsupported; see [Pi Compatibility](#pi-compatibility).
+> **Compatibility** — 1.7.6 supports aligned `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` versions `>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.11.0`. CI tests the exact boundaries at 0.80.1 and 1.10.0. Pi 0.85.0 and 0.99 releases remain excluded. See [Pi Compatibility](#pi-compatibility).
 
 See [CHANGELOG.md](CHANGELOG.md) for the complete version-by-version feature and fix history.
 
@@ -211,7 +211,7 @@ See [Authentication](#authentication) for the built-in chat and optional OAuth c
 
 ## Pi Compatibility
 
-The next release (the unreleased changes on `main`) uses the same bounded range for both Pi runtime peers. The latest published release, 1.7.5, still requires `>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.8.0`:
+Version 1.7.6 uses the same bounded range for both Pi runtime peers.
 
 ```text
 @earendil-works/pi-ai:            >=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.11.0
@@ -940,7 +940,7 @@ pi update npm:pi-xai-oauth
 
 This updates the npmjs installation. If you installed the GitHub Packages mirror, use `pi update npm:@blockedpath/pi-xai-oauth` instead. Keep only one distribution installed.
 
-Version 1.7.5 keeps the [Pi compatibility range](#pi-compatibility) from 1.7.4. If you previously ran `--scaffold`, review your existing guidance manually. Rerunning the command creates missing files and preserves existing ones. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Version 1.7.6 adds [support for Pi 1.8, 1.9, and 1.10](#pi-compatibility). Earlier supported versions remain compatible. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 To switch from npm to a local checkout, install dependencies with `npm ci --strict-peer-deps` in the checkout, then run the following commands.
 

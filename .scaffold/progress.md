@@ -1,3 +1,9 @@
+# Release 1.7.6 — 2026-12-21
+
+- Prepared the patch release from `977098f` for Pi 1.8, 1.9, and 1.10 support in #317 and the development dependency updates through #320.
+- Main CI and local release gates passed. Local checks covered 1,148 tests in normal and strict modes, coverage, typecheck, CLI and loader checks, package and mirror parity, and packed Pi 0.80.1 and 1.10.0 with seven RPC tests on each.
+- After release PR checks and merge, publish v1.7.6 through the GitHub release workflow for npm and the scoped GitHub Packages mirror.
+
 # Pi 1.8–1.10 support & dependency audit — 2026-12-14
 
 - Audited all 6 open Dependabot PRs (`#308`–`#313`): rebased and merged `#311` (`ai` 7.1.3), `#310` (`@types/node` 26.6.12), `#308` (`vitest` / `@vitest/coverage-v8` 5.1.2), `#309` (`@ai-sdk/openai` 4.0.133), and `#312` (`e2e` 0.26.1); closed `#313` (policy violation / split Pi peers).
