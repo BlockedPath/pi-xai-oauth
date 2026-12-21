@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(gh release create *)"
+    ],
+    "deny": [
+      "Read(~/.grok/auth.json)",
+      "Read(~/.pi/agent/auth.json)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(auth.json)",
+      "Bash(npm publish *)",
+      "Bash(gh api *merge*)",
+      "Bash(gh api *releases*)",
+      "Bash(gh api *pending_deployments*)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git restore *)",
+      "Bash(git clean *)",
+      "Bash(git stash drop *)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/scripts/check.sh)",
+      "Edit(/.github/workflows/publish.yml)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"]
+          }
+        ]
+      }
+    ]
+  }
+}
