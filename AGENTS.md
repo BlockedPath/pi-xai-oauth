@@ -20,6 +20,7 @@ Core flow: `bin/setup.js` → `pi install` → bounded catalog selection in `ext
 - Run `npm run test:unit -- <path>` on a suite below. For example, `npm run test:unit -- tests/usage/csv.test.ts tests/usage/csv-command.test.ts` covers CSV formatting and command output without the e2e runner. Use `npm test` for policy, Vitest, real loader and CLI checks, plus `npm run typecheck` for strict TypeScript. See [development commands](README.md#development) for coverage and individual checks.
 - If installed, use the e2e skill for RPC integration work or runner failures. For Pi command integration, run `E2E_TELEMETRY_DISABLED=1 npm run test:e2e`. Use the tools-only fixture in `tests/e2e/pi-rpc.ts` and the example in `tests/e2e/slash-commands.e2e.ts`. Keep this separate from unit tests. No browser engine, agent login, real credentials or model calls are needed.
 - For peer or package changes, run `npm run compatibility:check` and `npm run compatibility:boundaries`. See [candidate review](CONTRIBUTING.md#pi-compatibility-and-release-changes) before widening support.
+- Run `bash scripts/check.sh` before opening a PR. It installs when needed, then runs the CI `policy` checks that don't depend on new Pi releases, plus the offline RPC suite. Cloud sessions run it from a Stop hook. Keep it in step with `.github/workflows/ci.yml`.
 - Live login, subscription calls and microphone or speaker tests require explicit scope and a suitable environment. Use isolated fixtures by default.
 
 ## Architecture & Boundaries (MUST / MUST NOT)
