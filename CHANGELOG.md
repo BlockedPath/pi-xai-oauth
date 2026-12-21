@@ -6,10 +6,12 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 
 ## Unreleased
 
+## 1.7.6 - 2026-12-21
+
 ### Changed
 
-- Widen aligned Pi 1.x peer support from `<1.8.0` to `<1.11.0` (`>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.11.0`) and move the exact `latest` test boundary and development dependencies from Pi 1.7.0 to 1.10.0, with 1.11.0 as the new upper sentinel. Pi 0.85.0 remains excluded, and unreviewed 0.99 releases stay unsupported. Pi 1.8.0, 1.9.1, and 1.10.0 all passed the clean packed candidate tests, e2e, loader, CLI update dispatch, and typecheck with no extension changes.
-- Pi 1.8.0's breaking changes (`getShellConfig()` Windows Git Bash `commandTransport: "env"`, `SessionManager.open(path)` without `sessionDir`, and renaming `openrouter-images` to `openrouter-chat-images`), Pi 1.9.x's additive updates, and Pi 1.10.0's `codemode` `reachesTools` breaking change touch nothing this package depends on (voice subprocesses use `node:child_process` with `shell: false`, `reasoning-replay.test.ts` passes `sessionDir` explicitly, and extension tools register up front at load time). None of these releases change the thinking levels of Pi's built-in `xai` models.
+- Added support for Pi 1.8, 1.9, and 1.10. Both Pi peers now accept `>=0.80.1 <0.85.0 || >=0.85.1 <0.88.0 || >=1.0.0 <1.11.0`. Existing supported versions and exclusions are unchanged.
+- Moved the upper CI test version from Pi 1.7.0 to 1.10.0. The lower boundary remains 0.80.1. The packed extension also passed compatibility checks on 1.8.0 and 1.9.1.
 
 ## 1.7.5 - 2026-12-12
 
