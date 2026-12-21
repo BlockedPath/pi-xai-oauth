@@ -22,6 +22,9 @@ jobs:
   publish:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    # Waits for a maintainer's approval. npm's trusted publisher must name this
+    # environment too, or an edited copy of this file could publish without it.
+    environment: release
     steps:
       - name: Check out the released tag
         uses: actions/checkout@v7

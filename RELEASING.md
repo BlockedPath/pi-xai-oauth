@@ -56,9 +56,11 @@ gh release create "v$VERSION" \
   --title "v$VERSION"
 ```
 
-A tag push alone does not publish the packages. The workflow starts only when the non-prerelease GitHub Release is published.
+A tag push alone does not publish the packages. The workflow starts only when the non-prerelease GitHub Release is published, and then waits for approval of the `release` environment.
 
-## 4. Monitor the workflow
+## 4. Approve and monitor the workflow
+
+A maintainer opens the run on GitHub, chooses **Review deployments**, and approves `release`. Agents must not approve it, because a published version cannot be reused.
 
 ```bash
 RUN_ID=$(gh run list \
@@ -79,7 +81,7 @@ The workflow will:
 4. Publish that tarball to npmjs through trusted publishing.
 5. Derive and publish the scoped GitHub Packages mirror with `GITHUB_TOKEN`.
 
-For initial setup, configure npm trusted publishing for `BlockedPath/pi-xai-oauth`, workflow `publish.yml`, no environment, with `npm publish` enabled. The mirror uses the repository's `GITHUB_TOKEN` with `packages: write`. After first publication a package administrator must make the GitHub package public in its settings. Later versions retain its visibility.
+For initial setup, configure npm trusted publishing for `BlockedPath/pi-xai-oauth`, workflow `publish.yml`, environment `release`, with `npm publish` enabled. In the repository settings, the `release` environment needs a required reviewer, no administrator bypass, and deployment limited to `v*` tags. Create it before merging a workflow that names it, because GitHub otherwise creates it without protection. The mirror uses the repository's `GITHUB_TOKEN` with `packages: write`. After first publication a package administrator must make the GitHub package public in its settings. Later versions retain its visibility.
 
 ## 5. Verify both publications
 
