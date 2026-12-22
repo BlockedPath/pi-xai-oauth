@@ -241,6 +241,19 @@ describe("video download safety", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("notices an abort that fires while the DNS lookup is being started", async () => {
+    const controller = new AbortController();
+    const request = vi.fn();
+    await expect(downloadXaiVideo({ ...downloadBase, signal: controller.signal }, {
+      lookup: vi.fn(() => {
+        controller.abort();
+        return new Promise(() => {});
+      }) as any,
+      request: request as any,
+    })).rejects.toThrow(/cancelled/);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("rejects credentialed, hashed, IP, non-443, and oversized download URLs before DNS", async () => {
     const lookup = vi.fn();
     const request = vi.fn();

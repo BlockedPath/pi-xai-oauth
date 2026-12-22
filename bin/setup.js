@@ -160,24 +160,39 @@ function pruneDuplicatePackageEntries(packages, settingsPath = SETTINGS_PATH, pa
   return { packages: next, removed, addedNpmPackage };
 }
 
+/** Follow symlinks, including dangling ones, to the file a direct write would reach. */
+function resolveWriteTarget(filePath) {
+  try {
+    return fs.realpathSync(filePath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  let link;
+  try {
+    link = fs.readlinkSync(filePath);
+  } catch {
+    return filePath;
+  }
+  return resolveWriteTarget(path.resolve(fs.realpathSync(path.dirname(filePath)), link));
+}
+
 /**
  * Replace the settings file in one rename, so an interrupted run can never
  * leave pi with a half-written file.
  */
 function writeSettingsAtomically(settingsPath, settings) {
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  let target = settingsPath;
-  let mode;
-  if (fs.existsSync(settingsPath)) {
-    // Dotfile managers often symlink settings.json: replace the file, not the link.
-    target = fs.realpathSync(settingsPath);
-    // A rename would silently override a read-only file.
-    fs.accessSync(target, fs.constants.W_OK);
-    mode = fs.statSync(target).mode & 0o777;
-  }
+  // Dotfile managers often symlink settings.json: replace the file, not the link.
+  const target = resolveWriteTarget(settingsPath);
+  const existing = fs.statSync(target, { throwIfNoEntry: false });
+  // A rename would silently override a read-only file.
+  if (existing) fs.accessSync(target, fs.constants.W_OK);
+  const mode = existing ? existing.mode & 0o777 : undefined;
   const temporaryPath = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(temporaryPath, `${JSON.stringify(settings, null, 2)}\n`, { flag: "wx", mode });
+    // Under sudo, do not leave the user's settings owned by root.
+    if (existing && process.getuid?.() === 0) fs.chownSync(temporaryPath, existing.uid, existing.gid);
     if (mode !== undefined) fs.chmodSync(temporaryPath, mode);
     fs.renameSync(temporaryPath, target);
   } catch (error) {

@@ -242,6 +242,23 @@ describe("setup settings", () => {
     expect(JSON.parse(await readFile(dotfile, "utf8"))).toMatchObject({ theme: "dark", defaultProvider: "xai" });
     expect((await stat(dotfile)).mode & 0o777).toBe(0o600);
   });
+  it.runIf(process.platform !== "win32")("follows a symlink whose target does not exist yet", async () => {
+    const dotfile = join(temp.path, "dotfiles-settings.json");
+    await mkdir(join(settingsPath, ".."), { recursive: true });
+    await symlink("../../dotfiles-settings.json", settingsPath);
+    expect(setup.updateSettings(settingsPath)).toBe(true);
+    expect((await lstat(settingsPath)).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(await readFile(dotfile, "utf8"))).toMatchObject({ defaultProvider: "xai" });
+  });
+  it.runIf(process.platform !== "win32")("keeps the file's owner when run as root", async () => {
+    await mkdir(join(settingsPath, ".."), { recursive: true });
+    await writeFile(settingsPath, '{"theme":"dark"}');
+    const { uid, gid } = await stat(settingsPath);
+    vi.spyOn(process, "getuid").mockReturnValue(0);
+    const chown = vi.spyOn(nodeFs, "chownSync").mockImplementation(() => {});
+    expect(setup.updateSettings(settingsPath)).toBe(true);
+    expect(chown).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\.tmp$/), uid, gid);
+  });
   it("looks pi up with the platform's own command", () => {
     const run = vi.fn((command: string) => ({ status: command === "where" ? 0 : 1 }));
     expect(setup.checkPi("win32", run)).toBe(true);
