@@ -47,7 +47,10 @@ describe("postXaiJson bounds", () => {
       cancelled = true;
     }));
     const outcome = post().catch((error) => error);
-    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    // Research calls answer only once finished, so they need most of an hour.
+    await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
+    expect(cancelled).toBe(false);
+    await vi.advanceTimersByTimeAsync(60 * 1000);
     expect((await outcome).message).toBe("xAI request timed out.");
     expect(cancelled).toBe(true);
     expect(vi.getTimerCount()).toBe(0);

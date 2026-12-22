@@ -1,3 +1,8 @@
+# December audit follow-up — 2026-12-22
+
+- On `fix/audit-issues-298-307`: a second implementation of the same issues was open when #323 merged. The branch takes main's version and keeps only what #323 lacked.
+- Added: cancelling as a video DNS lookup starts, dangling `settings.json` symlinks and file ownership under `sudo`, malformed HTTPS image URLs, multi-agent models recognized by display name, and a 60-minute JSON request deadline instead of 15.
+
 # December audit issues — 2026-12-22
 
 - On `fix/december-audit-issues` (from `9951191`): #299, #300 and #302–#307 are fixed with regression tests, 29 of which fail on the old source. #301 was already fixed by #314.

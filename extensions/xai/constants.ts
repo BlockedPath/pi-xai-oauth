@@ -60,9 +60,10 @@ export const XAI_MODEL_CATALOG_MAX_BYTES = 1024 * 1024;
 /**
  * Whole-request deadline for non-streaming JSON calls. Multi-agent and deep
  * research calls answer only once finished, so this bounds a stalled peer
- * rather than expressing an expected duration.
+ * rather than expressing an expected duration. xAI's own SDK examples raise
+ * the client timeout to 3600 seconds for reasoning models.
  */
-export const XAI_JSON_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
+export const XAI_JSON_REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
 export const XAI_JSON_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 export const XAI_USAGE_TIMEOUT_MS = 15 * 1000;

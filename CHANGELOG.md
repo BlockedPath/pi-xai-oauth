@@ -8,14 +8,14 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 
 ### Fixed
 
-- Non-streaming xAI requests now have a 15-minute deadline and a 16 MiB response limit, and cancelling also stops a response that is still downloading. A malformed response produces a fixed message instead of quoting the response (#299).
+- Non-streaming xAI requests now have a 60-minute deadline and a 16 MiB response limit, and cancelling also stops a response that is still downloading. A malformed response produces a fixed message instead of quoting the response (#299).
 - Model catalog refreshes honor their timeout and cancellation while reading the response (#299).
-- Video downloads open a fresh connection every time, so the pinned public address is always checked. An already cancelled download makes no DNS lookup, and bracketed IPv6 addresses are rejected up front (#300).
+- Video downloads open a fresh connection every time, so the pinned public address is always checked. An already cancelled download makes no DNS lookup, cancelling during one takes effect at once, and bracketed IPv6 addresses are rejected up front (#300).
 - `search_replace` fails instead of hanging when its target becomes a FIFO. `grep` enforces its size limits while reading, and `head_limit: 0` returns without searching (#302).
 - Voice chat and live dictation report a malformed or oversized message during connection right away instead of waiting for the timeout (#303).
-- Setup finds `pi` on Windows, replaces `settings.json` atomically and lists the current tools and voice commands (#304).
+- Setup finds `pi` on Windows, replaces `settings.json` atomically, keeping its symlink, mode and owner, and lists the current tools and voice commands (#304).
 - The redirect guard for xAI streams is reused instead of wrapped again, and still protects new streams after another extension replaces `fetch` (#305).
-- `xai_generate_image` omits returned image URLs that are not plain HTTPS. `xai_multi_agent` uses a multi-agent model the account has, or explains that there is none without sending a request (#306).
+- `xai_generate_image` omits returned image URLs that are not plain, well-formed HTTPS. `xai_multi_agent` uses a model the account has whose ID or name says it is multi-agent, or explains that there is none without sending a request (#306).
 
 ### Changed
 

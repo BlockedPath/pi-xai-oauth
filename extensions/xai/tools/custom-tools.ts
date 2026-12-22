@@ -23,6 +23,7 @@ import {
   defaultXaiRuntimeModelId,
   getXaiRuntimeModels,
   grokSupportsReasoningEffort,
+  isXaiMultiAgentModel,
   normalizedXaiModelId,
 } from "../models";
 import type { PiCredentialContextView } from "../pi-host";
@@ -84,9 +85,7 @@ function multiAgentModelId(credential: XaiCredential): string | undefined {
   if (credential.kind !== "oauth-session" || credential.catalogScope === "host") {
     return DEFAULT_MULTI_AGENT_MODEL;
   }
-  const entitled = getXaiRuntimeModels()
-    .map((model) => model.id)
-    .filter((id) => normalizedXaiModelId(id).includes("multi-agent"));
+  const entitled = getXaiRuntimeModels().filter(isXaiMultiAgentModel).map((model) => model.id);
   return entitled.find((id) => normalizedXaiModelId(id) === DEFAULT_MULTI_AGENT_MODEL) ?? entitled[0];
 }
 
@@ -96,12 +95,9 @@ function isDisplayableImageUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length > MAX_GENERATED_IMAGE_URL_CHARS || !/^[\x21-\x7e]+$/.test(value)) {
     return false;
   }
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password;
-  } catch {
-    return false;
-  }
+  // URL parsing also repairs "https:host", "https:///host" and "https://@host", so check the
+  // authority as written. Any "@" in it is userinfo.
+  return /^https:\/\/[^/?#@\\]+(?:[/?#]|$)/i.test(value) && URL.canParse(value);
 }
 
 /**

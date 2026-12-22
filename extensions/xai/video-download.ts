@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
-import { throwIfAborted } from "./abort";
+import { awaitAbortable, throwIfAborted } from "./abort";
 import { XAI_USER_AGENT } from "./constants";
 import {
   IMAGE_TO_VIDEO_DOWNLOAD_TIMEOUT_MS,
@@ -116,16 +116,12 @@ export async function downloadXaiVideo(options: {
   if (options.signal?.aborted) controller.abort();
   const timeout = setTimeout(() => controller.abort(), dependencies.timeoutMs ?? IMAGE_TO_VIDEO_DOWNLOAD_TIMEOUT_MS);
   try {
-    // An already-aborted signal never fires "abort", so the race below cannot see it.
     throwIfAborted(controller.signal);
-    const addresses = await Promise.race([
+    // Also notices an abort that fires while the lookup is being started.
+    const addresses = await awaitAbortable(
       lookup(url.hostname, { all: true, verbatim: true }) as Promise<AddressRecord[]>,
-      new Promise<never>((_resolve, reject) => controller.signal.addEventListener(
-        "abort",
-        () => reject(new DOMException("Cancelled", "AbortError")),
-        { once: true },
-      )),
-    ]);
+      controller.signal,
+    );
     // IPv6 answers are intentionally non-public, but dual-stack CDNs almost always
     // return mixed A/AAAA records. Select only public IPv4 pins and still fail closed
     // when any private/special-use IPv4 answer is present (DNS rebinding defense).
