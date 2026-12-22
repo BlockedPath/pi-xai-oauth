@@ -1,3 +1,8 @@
+# Long-running session setup — 2026-12-21
+
+- On `chore/long-session-setup`: `publish.yml` waits for the `release` environment, `scripts/check.sh` collects the PR checks, and a cloud-only Stop hook, a `verify` skill and `REVIEW.md` are tracked in the repo.
+- Before merging: create the `release` environment in GitHub. After merging and before the next release: name it in npm's trusted publisher settings. Neither is done by this branch.
+
 # Release 1.7.6 — 2026-12-21
 
 - Prepared the patch release from `977098f` for Pi 1.8, 1.9, and 1.10 support in #317 and the development dependency updates through #320.

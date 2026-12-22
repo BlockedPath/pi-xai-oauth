@@ -24,6 +24,10 @@ pi-session-*.html
 cat.svg
 .agent-task.md
 
+# Repository-only checks and review instructions.
+/scripts/check.sh
+/REVIEW.md
+
 # Local agent configuration and generated research artifacts are never published.
 .agents/
 skills-lock.json

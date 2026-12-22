@@ -20,7 +20,13 @@ CLAUDE.md
 !.agents/tailscale-install
 !.agents/tailscale-up
 .amp/portals/*
-.claude/
+# Shared Claude Code setup is tracked; everything else in .claude/ stays local.
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
 .codex/
 skills-lock.json
 docs/diagrams/
