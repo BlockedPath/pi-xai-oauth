@@ -350,7 +350,7 @@ export function getXaiRuntimeModel(modelId: string): XaiCatalogModel | undefined
   return runtimeModels.find((model) => model.id.toLowerCase() === normalized);
 }
 
-const MULTI_AGENT_LABEL = /(?:^|[^a-z0-9])multi[-_. ]?agent(?:$|[^a-z0-9])/i;
+const MULTI_AGENT_LABEL = /(?:^|[^a-z0-9])multi[-_. ]?agents?(?:$|[^a-z0-9])/i;
 const NEGATED_MULTI_AGENT_LABEL = /(?:^|[^a-z0-9])(?:non|no|not|without)[-_. ]?multi[-_. ]?agent/i;
 
 /** Return true only when a catalog model's id or display name says it is multi-agent. */

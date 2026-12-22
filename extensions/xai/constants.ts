@@ -58,13 +58,20 @@ export const XAI_MODEL_CATALOG_TIMEOUT_MS = 5 * 1000;
 export const XAI_MODEL_CATALOG_MAX_BYTES = 1024 * 1024;
 
 /**
- * Whole-request deadline for non-streaming JSON calls. Multi-agent and deep
- * research calls answer only once finished, so this bounds a stalled peer
- * rather than expressing an expected duration. xAI's own SDK examples raise
- * the client timeout to 3600 seconds for reasoning models.
+ * Whole-request deadline for tool calls to xAI. Multi-agent and deep research
+ * calls can take many minutes, so this bounds a stalled peer rather than
+ * expressing an expected duration. xAI's own SDK examples raise the client
+ * timeout to 3600 seconds for reasoning models. Pi's HTTP idle timeout ends a
+ * silent request much sooner, which is why Responses calls are streamed.
  */
 export const XAI_JSON_REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
 export const XAI_JSON_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/**
+ * Wire limit for a streamed Responses call. Every short text delta carries its
+ * own JSON envelope, so a stream is many times larger than its final response,
+ * which `XAI_JSON_MAX_RESPONSE_BYTES` still bounds.
+ */
+export const XAI_STREAM_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 
 export const XAI_USAGE_TIMEOUT_MS = 15 * 1000;
 export const XAI_USAGE_MAX_RESPONSE_BYTES = 64 * 1024;

@@ -58,14 +58,15 @@ export interface BoundedResponseTextOptions {
 
 /**
  * Stream a present response body under a hard byte bound, handing each chunk
- * to `consume`. The reader is cancelled on overflow, cancellation, and
- * transport failure, and its lock and abort listener are always released.
+ * to `consume`, which may return `true` to stop early. The reader is cancelled
+ * on early stop, overflow, cancellation, and transport failure, and its lock
+ * and abort listener are always released.
  */
-async function streamBoundedBody(
+export async function streamBoundedBody(
   body: ReadableStream<Uint8Array>,
   options: Pick<BoundedResponseTextOptions, "maxBytes" | "overflowError" | "signal">,
   abortError: () => unknown,
-  consume: (chunk: Uint8Array) => void,
+  consume: (chunk: Uint8Array) => boolean | void,
 ): Promise<number> {
   const { maxBytes, overflowError, signal } = options;
   const reader = body.getReader();
@@ -94,7 +95,10 @@ async function streamBoundedBody(
       if (!value) continue;
       total += value.byteLength;
       if (total > maxBytes) throw overflowError();
-      consume(value);
+      if (consume(value)) {
+        cancelReader(reader);
+        break;
+      }
     }
     return total;
   } catch (error) {

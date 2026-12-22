@@ -12,6 +12,7 @@ import { readBoundedResponseText } from "../bounded-body";
 import {
   XAI_JSON_MAX_RESPONSE_BYTES,
   XAI_JSON_REQUEST_TIMEOUT_MS,
+  XAI_STREAM_MAX_TOTAL_BYTES,
 } from "../constants";
 import { compactXaiInlineImages } from "../images";
 import {
@@ -38,6 +39,7 @@ import {
   type AssistantStreamEvent,
   XAI_PAYLOAD_MODEL_ERROR,
 } from "./assistant-stream";
+import { collectStreamedResponse, isEventStream } from "./event-stream";
 import { acquireXaiRedirectGuard } from "./redirect-guard";
 import { resolveXaiRoute, type XaiCredential } from "../routing";
 import { extractStrictResponsesText } from "../text";
@@ -54,6 +56,7 @@ import {
   xaiHttpErrorFromResponse,
   xaiJsonPostHeaders,
   xaiProxyRequestHeaders,
+  xaiStreamedFailureError,
 } from "../wire";
 
 const streamSimpleOpenAIResponses = piAiCompat.openAIResponsesApi().streamSimple;
@@ -149,12 +152,21 @@ function omitRejectedEncryptedReasoning(
 
 /** Bounds and error text one JSON request may override. */
 export interface XaiJsonRequestLimits {
-  /** Maximum accepted response bytes; defaults to `XAI_JSON_MAX_RESPONSE_BYTES`. */
+  /** Maximum size of the response itself; defaults to `XAI_JSON_MAX_RESPONSE_BYTES`. */
   maxResponseBytes?: number;
   /** Deadline for the whole request, including the body; defaults to `XAI_JSON_REQUEST_TIMEOUT_MS`. */
   timeoutMs?: number;
   /** Fixed message for an oversized or malformed success body; must never carry response text. */
   invalidResponseMessage?: string;
+}
+
+/**
+ * Whether Pi's HTTP layer gave up because no bytes arrived for its idle timeout.
+ * Fetch hides this behind "fetch failed" or "terminated".
+ */
+function isHttpIdleTimeout(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return code === "UND_ERR_HEADERS_TIMEOUT" || code === "UND_ERR_BODY_TIMEOUT";
 }
 
 /**
@@ -166,6 +178,7 @@ export interface XaiJsonRequestLimits {
  * @param signal Optional cancellation signal covering both the request and the body read.
  * @param contractHeaders Approved internally owned proxy metadata.
  * @param limits Optional overrides of the default time and size bounds.
+ * @param streaming Request a streamed Responses call and return its final response.
  * @returns The parsed successful JSON response.
  * @throws {XaiHttpError} For non-success HTTP responses, with only safe route/status detail.
  * @throws {Error} When the request times out or its response is oversized or malformed.
@@ -177,7 +190,17 @@ export async function postXaiJson(
   signal?: AbortSignal,
   contractHeaders: Record<string, string> = {},
   limits: XaiJsonRequestLimits = {},
+  streaming = false,
 ): Promise<any> {
+  const maxResponseBytes = limits.maxResponseBytes ?? XAI_JSON_MAX_RESPONSE_BYTES;
+  const overflowError = () =>
+    new Error(
+      limits.invalidResponseMessage ?? "xAI response exceeded the size limit.",
+    );
+  const invalidError = () =>
+    new Error(
+      limits.invalidResponseMessage ?? "xAI returned an invalid response.",
+    );
   const abort = composeTimeoutSignal(
     signal,
     limits.timeoutMs ?? XAI_JSON_REQUEST_TIMEOUT_MS,
@@ -185,8 +208,12 @@ export async function postXaiJson(
   try {
     const response = await fetch(url, {
       method: "POST",
-      headers: xaiJsonPostHeaders(authToken, contractHeaders),
-      body: JSON.stringify(body),
+      headers: xaiJsonPostHeaders(
+        authToken,
+        contractHeaders,
+        streaming ? "text/event-stream" : "application/json",
+      ),
+      body: JSON.stringify(streaming ? { ...body, stream: true } : body),
       redirect: "error",
       signal: abort.signal,
     });
@@ -195,27 +222,37 @@ export async function postXaiJson(
       throw await xaiHttpErrorFromResponse(response, url, abort.signal);
     }
 
+    if (streaming && isEventStream(response)) {
+      return await collectStreamedResponse(response, {
+        maxRetainedChars: maxResponseBytes,
+        maxTotalBytes: XAI_STREAM_MAX_TOTAL_BYTES,
+        signal: abort.signal,
+        overflowError,
+        invalidError,
+        failureError: (detail) => xaiStreamedFailureError(detail, url),
+      });
+    }
+
     const text = await readBoundedResponseText(response, {
-      maxBytes: limits.maxResponseBytes ?? XAI_JSON_MAX_RESPONSE_BYTES,
-      overflowError: () =>
-        new Error(
-          limits.invalidResponseMessage ??
-            "xAI response exceeded the size limit.",
-        ),
+      maxBytes: maxResponseBytes,
+      overflowError,
       signal: abort.signal,
     });
     try {
       return JSON.parse(text);
     } catch {
       // V8's SyntaxError quotes the start of the body, so never rethrow it.
-      throw new Error(
-        limits.invalidResponseMessage ?? "xAI returned an invalid response.",
-      );
+      throw invalidError();
     }
   } catch (error) {
     // The composed signal hides which side fired; restore the caller's reason.
     if (signal?.aborted) throw signal.reason;
     if (abort.timedOut()) throw new Error("xAI request timed out.");
+    if (isHttpIdleTimeout(error)) {
+      throw new Error(
+        "xAI sent no data before Pi's HTTP idle timeout. Raise or disable the HTTP idle timeout in Pi's settings, then try again.",
+      );
+    }
     throw error;
   } finally {
     abort.dispose();
@@ -266,6 +303,9 @@ export function assertXaiRuntimeModelAcceptsPayload(
  * `store: false` (a caller payload hook may supply its own `store`) after
  * canonicalization, model pinning, entitlement checks, and inline-image
  * compaction; API-key requests retain their separate route.
+ *
+ * The call is streamed and collected, so a long one keeps receiving data
+ * instead of tripping Pi's HTTP idle timeout.
  *
  * @param credential Explicit OAuth-session or API-key credential and catalog scope.
  * @param body Caller Responses body, canonicalized before policy checks or transport.
@@ -337,6 +377,7 @@ export async function createXaiResponse(
     signal,
     requestHeaders,
     limits,
+    true,
   );
 }
 

@@ -8,7 +8,8 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 
 ### Fixed
 
-- Non-streaming xAI requests now have a 60-minute deadline and a 16 MiB response limit, and cancelling also stops a response that is still downloading. A malformed response produces a fixed message instead of quoting the response (#299).
+- Long `xai_multi_agent`, `xai_deep_research` and other xAI tool calls are no longer cut off after 5 minutes while xAI is still sending progress. They now stream and return the finished answer. If xAI sends nothing for Pi's whole HTTP idle timeout, the error says so and names the setting.
+- xAI tool requests now have a 60-minute deadline and a 16 MiB response limit, and cancelling also stops a response that is still downloading. A malformed response produces a fixed message instead of quoting the response (#299).
 - Model catalog refreshes honor their timeout and cancellation while reading the response (#299).
 - Video downloads open a fresh connection every time, so the pinned public address is always checked. An already cancelled download makes no DNS lookup, cancelling during one takes effect at once, and bracketed IPv6 addresses are rejected up front (#300).
 - `search_replace` fails instead of hanging when its target becomes a FIFO. `grep` enforces its size limits while reading, and `head_limit: 0` returns without searching (#302).

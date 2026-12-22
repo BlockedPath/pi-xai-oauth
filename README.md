@@ -638,6 +638,8 @@ Opt-in text generation with full reasoning and stateful conversations. Enable it
 
 Opt-in deep multi-agent research using Grok's multi-agent model plus native web and X search tools. Enable it through `/xai-tools` first. With `xai-auth`, the account's catalog must include a multi-agent model; otherwise the tool says so without sending a request, and `xai_deep_research` is the alternative.
 
+Long calls can run for up to an hour as long as xAI keeps sending progress. Pi ends any request that receives nothing for its **HTTP idle timeout** (5 minutes by default); raise or disable it in Pi's settings if a call stops with that error.
+
 ```json
 {
   "query": "Latest advances in LLM quantization",

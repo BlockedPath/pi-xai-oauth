@@ -1,3 +1,11 @@
+# Long request idle timeout — 2026-12-22
+
+- On `fix/long-request-idle-timeout` (from `428ce5b`): Pi ends any request that receives no bytes for 5 minutes, so the 60-minute deadline never applied to long research calls. `createXaiResponse` now streams and returns the final event's response (`extensions/xai/responses/event-stream.ts`).
+- If Pi's idle timeout still fires, the error names the setting. This also covers image generation, which cannot stream.
+- `isXaiMultiAgentModel` matches the plural "multi-agents" again.
+- Checked with Pi's real HTTP layer against a slow local server at the default limit: the old request failed at 301 seconds, and a stream with an event every 60 seconds finished at 345.
+- Not checked against live xAI. Its docs do not say how often a multi-agent call sends events, so a silent gap over 5 minutes would still fail, now with the clear error.
+
 # December audit follow-up — 2026-12-22
 
 - On `fix/audit-issues-298-307`: a second implementation of the same issues was open when #323 merged. The branch takes main's version and keeps only what #323 lacked.
