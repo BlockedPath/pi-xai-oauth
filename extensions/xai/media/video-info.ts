@@ -56,7 +56,7 @@ export class Mp4StreamInspector {
         offset += consumed;
         continue;
       }
-      // Both the size/type header and the 64-bit size that may follow it are 8 bytes.
+      // A box header and the 64-bit size that extends it are both 8 bytes.
       const headerSize = 8;
       const needed = headerSize - this.header.length;
       const consumed = Math.min(needed, chunk.length - offset);

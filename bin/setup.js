@@ -6,7 +6,6 @@
  */
 
 const { execSync, spawnSync } = require("child_process");
-const { randomUUID } = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -51,20 +50,14 @@ function printHeader() {
   console.log(`   Optional package-owned catalog/stream remains available as ${PACKAGE_OAUTH_PROVIDER}.\n`);
 }
 
-/**
- * Report whether pi is on PATH. Only the locator runs: on Windows pi is usually a
- * .cmd shim, which Node refuses to spawn without a shell.
- */
-function checkPi({ platform = process.platform, spawn = spawnSync } = {}) {
-  const locator = platform === "win32" ? "where" : "which";
-  return spawn(locator, ["pi"], { stdio: "ignore", windowsHide: true }).status === 0;
+/** Whether `pi` is on PATH; Windows has `where` instead of `which`. */
+function checkPi(platform = process.platform, run = spawnSync) {
+  return run(platform === "win32" ? "where" : "which", ["pi"], { stdio: "ignore" }).status === 0;
 }
 
 function installPackage() {
   console.log(color("📦 Installing pi-xai-oauth into pi...", "cyan"));
   try {
-    // execSync runs through cmd.exe on Windows, so it also resolves the pi.cmd shim.
-    // NPM_SPEC is limited to the fixed distribution names above.
     execSync(`pi install ${NPM_SPEC}`, { stdio: "inherit" });
     console.log(color("\n✅ Package installed successfully!", "green"));
     return true;
@@ -167,53 +160,28 @@ function pruneDuplicatePackageEntries(packages, settingsPath = SETTINGS_PATH, pa
   return { packages: next, removed, addedNpmPackage };
 }
 
-/** Follow symlinks, including dangling ones, to the file a direct write would reach. */
-function resolveWriteTarget(filePath) {
-  try {
-    return fs.realpathSync(filePath);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+/**
+ * Replace the settings file in one rename, so an interrupted run can never
+ * leave pi with a half-written file.
+ */
+function writeSettingsAtomically(settingsPath, settings) {
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  let target = settingsPath;
+  let mode;
+  if (fs.existsSync(settingsPath)) {
+    // Dotfile managers often symlink settings.json: replace the file, not the link.
+    target = fs.realpathSync(settingsPath);
+    // A rename would silently override a read-only file.
+    fs.accessSync(target, fs.constants.W_OK);
+    mode = fs.statSync(target).mode & 0o777;
   }
-  let link;
+  const temporaryPath = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
-    link = fs.readlinkSync(filePath);
-  } catch {
-    return filePath;
-  }
-  return resolveWriteTarget(path.resolve(fs.realpathSync(path.dirname(filePath)), link));
-}
-
-/** Atomically replace a file's contents, keeping its symlink, mode, and owner. */
-function writeFileAtomic(filePath, contents) {
-  const target = resolveWriteTarget(filePath);
-  const existing = fs.statSync(target, { throwIfNoEntry: false });
-  // A rename would otherwise replace a file the user made read-only.
-  if (existing) fs.accessSync(target, fs.constants.W_OK);
-  const tempPath = path.join(path.dirname(target), `.${path.basename(target)}-${process.pid}-${randomUUID()}.tmp`);
-  let fd;
-  try {
-    fd = fs.openSync(tempPath, "wx", existing ? 0o600 : 0o666);
-    fs.writeFileSync(fd, contents, "utf8");
-    if (existing && process.platform !== "win32") {
-      // Under sudo, do not leave the user's settings owned by root.
-      if (process.getuid() === 0) fs.fchownSync(fd, existing.uid, existing.gid);
-      fs.fchmodSync(fd, existing.mode & 0o7777);
-    }
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = undefined;
-    fs.renameSync(tempPath, target);
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(settings, null, 2)}\n`, { flag: "wx", mode });
+    if (mode !== undefined) fs.chmodSync(temporaryPath, mode);
+    fs.renameSync(temporaryPath, target);
   } catch (error) {
-    try {
-      if (fd !== undefined) fs.closeSync(fd);
-    } catch {
-      // Report the original failure.
-    }
-    try {
-      fs.rmSync(tempPath, { force: true });
-    } catch {
-      // Report the original failure.
-    }
+    fs.rmSync(temporaryPath, { force: true });
     throw error;
   }
 }
@@ -304,9 +272,7 @@ function updateSettings(settingsPath = SETTINGS_PATH) {
 
   if (changed) {
     try {
-      const dir = path.dirname(settingsPath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      writeFileAtomic(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+      writeSettingsAtomically(settingsPath, settings);
       console.log(color("   ✅ Settings updated!", "green"));
     } catch (e) {
       console.error(color(`   ❌ Could not write settings.json: ${e.message}`, "red"));
@@ -331,14 +297,14 @@ function printNextSteps(nonInteractive = false) {
     console.log("      For this package's Responses catalog, choose xai-auth in /login.");
     console.log("      Prefer browser (default) or device code.\n");
     console.log(`   ${color("3.", "bold")} Use package tools and subscription usage on either provider:`);
-    console.log("      /xai-tools   — opt-in network tools (web/X search, images, video, speech, etc.)");
+    console.log("      /xai-tools   — opt-in network tools (web/X search, images, etc.)");
     console.log("      /xai-usage   — SuperGrok subscription usage");
-    console.log("      /xai-voice   — Dictate into the prompt");
-    console.log("      /xai-talk    — Talk with Grok by voice\n");
+    console.log("      /xai-voice   — dictate prompts with Grok speech-to-text");
+    console.log("      /xai-talk    — spoken conversation with Grok\n");
     console.log(`   ${color("4.", "bold")} Check the selected provider and model with /model`);
     console.log();
   } else {
-    console.log("Package tools, /xai-usage, /xai-voice, and /xai-talk are installed. Chat defaults to Pi's built-in xAI provider when unset.\n");
+    console.log("Package tools, /xai-usage, /xai-voice and /xai-talk are installed. Chat defaults to Pi's built-in xAI provider when unset.\n");
   }
 
   console.log("Optional tools available through /xai-tools:");
@@ -349,10 +315,10 @@ function printNextSteps(nonInteractive = false) {
   console.log("   • xai_code_execution    — Native code interpreter");
   console.log("   • xai_generate_image    — Image generation");
   console.log("   • xai_edit_image        — Bounded local PNG/JPEG image editing");
-  console.log("   • xai_image_to_video    — Animate one local image");
-  console.log("   • xai_text_to_speech    — Speak text with a Grok voice");
-  console.log("   • xai_transcribe_audio  — Transcribe one local audio file");
+  console.log("   • xai_image_to_video    — Animate one local image into a short video");
   console.log("   • xai_analyze_image     — Image analysis");
+  console.log("   • xai_text_to_speech    — Speech from text with a Grok voice");
+  console.log("   • xai_transcribe_audio  — Transcribe one local audio file");
   console.log("   • xai_critique          — Structured critique");
   console.log("   • xai_deep_research     — Deep research with web/X tools\n");
   console.log(`   Update later: ${color(`pi update ${NPM_SPEC}`, "yellow")}\n`);
@@ -472,10 +438,10 @@ module.exports = {
   DISTRIBUTION_PACKAGE_NAMES,
   PACKAGE_NAME,
   NPM_SPEC,
-  checkPi,
   getNpmPackageName,
   isLocalPackageNamed,
   pruneDuplicatePackageEntries,
   updateSettings,
+  checkPi,
   printNextSteps,
 };

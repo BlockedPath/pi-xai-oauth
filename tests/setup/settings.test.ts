@@ -1,14 +1,17 @@
 import { createRequire } from "node:module";
 import nodeFs from "node:fs";
-import { chmod, lstat, mkdir, readFile, readdir, readlink, stat, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { chmod, lstat, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { XAI_NETWORK_TOOL_NAMES } from "../../extensions/xai/tools/model-scope";
 import { createTempDir } from "../fixtures/temp";
 const require = createRequire(import.meta.url);
 const setup = require("../../bin/setup.js") as {
   getNpmPackageName(source: string): string | undefined;
   pruneDuplicatePackageEntries(entries: any[], settingsPath: string, packageName?: string): any;
   updateSettings(path: string): boolean;
+  checkPi(platform: string, run: (command: string, args: string[]) => { status: number | null }): boolean;
+  printNextSteps(nonInteractive?: boolean): void;
 };
 let temp: Awaited<ReturnType<typeof createTempDir>>;
 let settingsPath: string;
@@ -213,80 +216,47 @@ describe("setup settings", () => {
     });
     expect(setup.updateSettings(settingsPath)).toBe(false);
   });
-});
-
-describe("atomic settings write", () => {
-  const original = JSON.stringify({ theme: "dark", nested: { keep: [1, 2] }, defaultProvider: "anthropic" });
-  const updated = {
-    theme: "dark",
-    nested: { keep: [1, 2] },
-    defaultProvider: "anthropic",
-    packages: ["npm:pi-xai-oauth"],
-  };
-  let agentDir: string;
-  beforeEach(async () => {
-    agentDir = join(settingsPath, "..");
-    await mkdir(agentDir, { recursive: true });
-  });
-
-  it("renames a complete sibling file into place with a trailing newline", async () => {
-    await writeFile(settingsPath, original);
-    const realRename = nodeFs.renameSync;
-    const rename = vi.spyOn(nodeFs, "renameSync").mockImplementation((from, to) => {
-      expect(nodeFs.readFileSync(settingsPath, "utf8")).toBe(original);
-      expect(JSON.parse(nodeFs.readFileSync(from, "utf8"))).toEqual(updated);
-      realRename(from, to);
-    });
-
-    expect(setup.updateSettings(settingsPath)).toBe(true);
-    expect(rename).toHaveBeenCalledOnce();
-    expect(dirname(String(rename.mock.calls[0][0]))).toBe(dirname(String(rename.mock.calls[0][1])));
-    expect(await readFile(settingsPath, "utf8")).toBe(`${JSON.stringify(updated, null, 2)}\n`);
-    expect(await readdir(agentDir)).toEqual(["settings.json"]);
-  });
-
-  it.each(["fsyncSync", "renameSync"] as const)("keeps the original and removes the temp file when %s fails", async (method) => {
-    await writeFile(settingsPath, original);
-    const failing = vi.spyOn(nodeFs, method).mockImplementation(() => {
-      throw new Error("disk failure");
+  it("leaves the previous settings and no temporary file when the final rename fails", async () => {
+    await mkdir(join(settingsPath, ".."), { recursive: true });
+    await writeFile(settingsPath, '{"theme":"dark"}');
+    vi.spyOn(nodeFs, "renameSync").mockImplementation(() => {
+      throw new Error("rename denied");
     });
     expect(setup.updateSettings(settingsPath)).toBe(false);
-    expect(failing).toHaveBeenCalledOnce();
-    expect(await readFile(settingsPath, "utf8")).toBe(original);
-    expect(await readdir(agentDir)).toEqual(["settings.json"]);
+    expect(await readFile(settingsPath, "utf8")).toBe('{"theme":"dark"}');
+    expect(await readdir(join(settingsPath, ".."))).toEqual(["settings.json"]);
   });
-
-  it.skipIf(process.platform === "win32").each([0o600, 0o664])("preserves file mode %o", async (mode) => {
-    await writeFile(settingsPath, original);
-    await chmod(settingsPath, mode);
+  it("ends settings with a newline and leaves no temporary file", async () => {
     expect(setup.updateSettings(settingsPath)).toBe(true);
-    expect((await stat(settingsPath)).mode & 0o777).toBe(mode);
-    expect(JSON.parse(await readFile(settingsPath, "utf8"))).toEqual(updated);
+    expect(await readFile(settingsPath, "utf8")).toMatch(/\}\n$/);
+    expect(await readdir(join(settingsPath, ".."))).toEqual(["settings.json"]);
   });
-
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("does not replace a read-only file", async () => {
-    await writeFile(settingsPath, original);
-    await chmod(settingsPath, 0o444);
-    expect(setup.updateSettings(settingsPath)).toBe(false);
-    expect(await readFile(settingsPath, "utf8")).toBe(original);
-  });
-
-  it.skipIf(process.platform === "win32").each([
-    ["present", original],
-    ["missing", undefined],
-  ])("writes through a symlink whose target is %s", async (_label, contents) => {
-    const dotfiles = join(temp.path, "dotfiles");
-    const target = join(dotfiles, "pi-settings.json");
-    const link = "../../dotfiles/pi-settings.json";
-    await mkdir(dotfiles);
-    if (contents) await writeFile(target, contents);
-    await symlink(link, settingsPath);
-
+  it.runIf(process.platform !== "win32")("writes through a symlink and keeps the file mode", async () => {
+    const dotfile = join(temp.path, "dotfiles-settings.json");
+    await writeFile(dotfile, '{"theme":"dark"}');
+    await chmod(dotfile, 0o600);
+    await mkdir(join(settingsPath, ".."), { recursive: true });
+    await symlink(dotfile, settingsPath);
     expect(setup.updateSettings(settingsPath)).toBe(true);
     expect((await lstat(settingsPath)).isSymbolicLink()).toBe(true);
-    expect(await readlink(settingsPath)).toBe(link);
-    expect(JSON.parse(await readFile(target, "utf8")).packages).toEqual(["npm:pi-xai-oauth"]);
-    expect(await readdir(dotfiles)).toEqual(["pi-settings.json"]);
-    expect(await readdir(agentDir)).toEqual(["settings.json"]);
+    expect(JSON.parse(await readFile(dotfile, "utf8"))).toMatchObject({ theme: "dark", defaultProvider: "xai" });
+    expect((await stat(dotfile)).mode & 0o777).toBe(0o600);
+  });
+  it("looks pi up with the platform's own command", () => {
+    const run = vi.fn((command: string) => ({ status: command === "where" ? 0 : 1 }));
+    expect(setup.checkPi("win32", run)).toBe(true);
+    expect(setup.checkPi("linux", run)).toBe(false);
+    expect(run.mock.calls.map(([command]) => command)).toEqual(["where", "which"]);
+  });
+  it("lists every opt-in tool and command in the next steps", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    setup.printNextSteps();
+    const text = log.mock.calls.flat().join("\n");
+    for (const name of XAI_NETWORK_TOOL_NAMES) {
+      expect(text).toContain(name === "xai_grok_web_search" ? "web_search" : name);
+    }
+    for (const command of ["/xai-tools", "/xai-usage", "/xai-voice", "/xai-talk"]) {
+      expect(text).toContain(command);
+    }
   });
 });

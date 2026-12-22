@@ -68,4 +68,14 @@ describe("Grok-native grep filesystem failures", () => {
     readdirFailure.error = errno("EIO");
     await expect(runGrep({ pattern: "VALUE", path: "src" })).rejects.toThrow(/EIO/);
   });
+
+  it("returns for head_limit 0 without walking the workspace, but still validates input", async () => {
+    // Any directory read would now fail the search.
+    readdirFailure.error = errno("EIO");
+    const result = await runGrep({ pattern: "VALUE", path: "src", head_limit: 0 });
+    expect(result.content[0].text).toBe("[0 output line limit reached]");
+    expect(result.details).toMatchObject({ outputLimitReached: true });
+    await expect(runGrep({ pattern: "(", path: "src", head_limit: 0 })).rejects.toThrow(/Invalid regex/);
+    await expect(runGrep({ pattern: "VALUE", path: "../..", head_limit: 0 })).rejects.toThrow(/outside the workspace/);
+  });
 });

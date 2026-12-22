@@ -7,9 +7,12 @@ import type {
 } from "@earendil-works/pi-ai";
 import * as piAiCompat from "@earendil-works/pi-ai/compat";
 import { randomUUID } from "crypto";
-import { cancellationError, composeTimeoutSignal, throwIfAborted } from "../abort";
+import { composeTimeoutSignal } from "../abort";
 import { readBoundedResponseText } from "../bounded-body";
-import { XAI_JSON_MAX_RESPONSE_BYTES, XAI_JSON_REQUEST_TIMEOUT_MS } from "../constants";
+import {
+  XAI_JSON_MAX_RESPONSE_BYTES,
+  XAI_JSON_REQUEST_TIMEOUT_MS,
+} from "../constants";
 import { compactXaiInlineImages } from "../images";
 import {
   getXaiRuntimeModel,
@@ -36,7 +39,7 @@ import {
   XAI_PAYLOAD_MODEL_ERROR,
 } from "./assistant-stream";
 import { acquireXaiRedirectGuard } from "./redirect-guard";
-import { credentialUsesXaiPackageCatalog, resolveXaiRoute, type XaiCredential } from "../routing";
+import { resolveXaiRoute, type XaiCredential } from "../routing";
 import { extractStrictResponsesText } from "../text";
 import {
   buildXaiVisionDescriptionPayload,
@@ -144,31 +147,27 @@ function omitRejectedEncryptedReasoning(
     : { ...payload, input };
 }
 
-/** Per-call overrides for the bounds applied to every xAI JSON request. */
-export interface XaiJsonRequestBounds {
-  /** Successful response byte cap (default `XAI_JSON_MAX_RESPONSE_BYTES`). */
+/** Bounds and error text one JSON request may override. */
+export interface XaiJsonRequestLimits {
+  /** Maximum accepted response bytes; defaults to `XAI_JSON_MAX_RESPONSE_BYTES`. */
   maxResponseBytes?: number;
-  /** Deadline covering the request and its body read (default `XAI_JSON_REQUEST_TIMEOUT_MS`). */
+  /** Deadline for the whole request, including the body; defaults to `XAI_JSON_REQUEST_TIMEOUT_MS`. */
   timeoutMs?: number;
-  /** Replaces the generic errors for oversized or malformed successful responses. */
-  invalidResponseError?: () => Error;
+  /** Fixed message for an oversized or malformed success body; must never carry response text. */
+  invalidResponseMessage?: string;
 }
 
 /**
  * POST a JSON body to a pinned xAI endpoint with protected bearer headers.
  *
- * Every call has a deadline and a response byte cap, both held through the body
- * read. No error reflects upstream response bytes.
- *
  * @param authToken OAuth session token or API key selected by the caller's route policy.
  * @param url Internally selected xAI endpoint; redirects are always rejected.
  * @param body Canonical JSON-compatible request body.
- * @param signal Optional cancellation signal covering the request and body reads.
+ * @param signal Optional cancellation signal covering both the request and the body read.
  * @param contractHeaders Approved internally owned proxy metadata.
- * @param bounds Optional deadline, byte cap, and invalid-response error overrides.
+ * @param limits Optional overrides of the default time and size bounds.
  * @returns The parsed successful JSON response.
  * @throws {XaiHttpError} For non-success HTTP responses, with only safe route/status detail.
- * @throws {DOMException} An `AbortError` when the caller cancels.
  * @throws {Error} When the request times out or its response is oversized or malformed.
  */
 export async function postXaiJson(
@@ -177,40 +176,47 @@ export async function postXaiJson(
   body: Record<string, unknown>,
   signal?: AbortSignal,
   contractHeaders: Record<string, string> = {},
-  bounds: XaiJsonRequestBounds = {},
+  limits: XaiJsonRequestLimits = {},
 ): Promise<any> {
-  throwIfAborted(signal);
-  const abort = composeTimeoutSignal(signal, bounds.timeoutMs ?? XAI_JSON_REQUEST_TIMEOUT_MS);
+  const abort = composeTimeoutSignal(
+    signal,
+    limits.timeoutMs ?? XAI_JSON_REQUEST_TIMEOUT_MS,
+  );
   try {
-    let text: string;
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: xaiJsonPostHeaders(authToken, contractHeaders),
-        body: JSON.stringify(body),
-        redirect: "error",
-        signal: abort.signal,
-      });
-      if (!response.ok) {
-        throw await xaiHttpErrorFromResponse(response, url, abort.signal);
-      }
-      text = await readBoundedResponseText(response, {
-        maxBytes: bounds.maxResponseBytes ?? XAI_JSON_MAX_RESPONSE_BYTES,
-        signal: abort.signal,
-        overflowError: () =>
-          bounds.invalidResponseError?.() ?? new Error("xAI response exceeded the byte limit"),
-      });
-    } catch (error) {
-      if (signal?.aborted) throw cancellationError();
-      if (abort.timedOut()) throw new Error("xAI request timed out");
-      throw error;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: xaiJsonPostHeaders(authToken, contractHeaders),
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: abort.signal,
+    });
+
+    if (!response.ok) {
+      throw await xaiHttpErrorFromResponse(response, url, abort.signal);
     }
+
+    const text = await readBoundedResponseText(response, {
+      maxBytes: limits.maxResponseBytes ?? XAI_JSON_MAX_RESPONSE_BYTES,
+      overflowError: () =>
+        new Error(
+          limits.invalidResponseMessage ??
+            "xAI response exceeded the size limit.",
+        ),
+      signal: abort.signal,
+    });
     try {
       return JSON.parse(text);
     } catch {
-      // V8's SyntaxError quotes the input, so never surface it.
-      throw bounds.invalidResponseError?.() ?? new Error("xAI returned an invalid JSON response");
+      // V8's SyntaxError quotes the start of the body, so never rethrow it.
+      throw new Error(
+        limits.invalidResponseMessage ?? "xAI returned an invalid response.",
+      );
     }
+  } catch (error) {
+    // The composed signal hides which side fired; restore the caller's reason.
+    if (signal?.aborted) throw signal.reason;
+    if (abort.timedOut()) throw new Error("xAI request timed out.");
+    throw error;
   } finally {
     abort.dispose();
   }
@@ -265,7 +271,7 @@ export function assertXaiRuntimeModelAcceptsPayload(
  * @param body Caller Responses body, canonicalized before policy checks or transport.
  * @param signal Optional cancellation signal for transport and bounded response reads.
  * @param beforeSend Optional final guard invoked after local validation and before network I/O.
- * @param bounds Optional overrides for the default request deadline, byte cap, and invalid-response error.
+ * @param limits Optional overrides of the default time and size bounds.
  * @returns The parsed successful Responses JSON result.
  * @throws {Error} When canonicalization, entitlement, payload policy, or transport validation fails.
  */
@@ -274,13 +280,14 @@ export async function createXaiResponse(
   body: Record<string, unknown>,
   signal?: AbortSignal,
   beforeSend?: () => void,
-  bounds?: XaiJsonRequestBounds,
+  limits?: XaiJsonRequestLimits,
 ): Promise<any> {
   const canonicalBody = canonicalizeXaiResponsesPayload(body);
   const requestedModel =
     typeof canonicalBody.model === "string" ? canonicalBody.model : undefined;
   const model = xaiModelForRequest(requestedModel, credential.kind);
-  const usesPackageCatalog = credentialUsesXaiPackageCatalog(credential);
+  const usesPackageCatalog =
+    credential.kind === "oauth-session" && credential.catalogScope !== "host";
   const runtimeModel = usesPackageCatalog
     ? getXaiRuntimeModel(model.id)
     : undefined;
@@ -329,7 +336,7 @@ export async function createXaiResponse(
     payload,
     signal,
     requestHeaders,
-    bounds,
+    limits,
   );
 }
 
@@ -553,11 +560,11 @@ export function streamSimpleXaiResponses(
                 },
                 {
                   maxResponseBytes: 256 * 1024,
-                  invalidResponseError: () => new Error(XAI_VISION_DESCRIPTION_ERROR),
+                  invalidResponseMessage: XAI_VISION_DESCRIPTION_ERROR,
                 },
               ).catch((error: unknown) => {
-                // Revoking the grant aborts the read; report why, not the abort.
-                if (!visionRouting?.validate(plan))
+                // A revoked grant aborts the request; report that, not the abort.
+                if (plan.signal.aborted && !options.signal?.aborted)
                   throw new Error(XAI_VISION_ROUTING_INVALIDATED_ERROR);
                 throw error;
               });

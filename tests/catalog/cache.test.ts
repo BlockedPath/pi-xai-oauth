@@ -620,4 +620,17 @@ describe("catalog cache selection", () => {
       ),
     ).resolves.toEqual({ kind: "permanent" });
   });
+
+  it("times out a stalled catalog body as transient and cancels it for the caller", async () => {
+    const stalled = async () => new Response(new ReadableStream({}), { status: 200 });
+    await expect(
+      fetchXaiModelCatalog({ access: token }, { fetchImpl: stalled, timeoutMs: 10 }),
+    ).resolves.toEqual({ kind: "transient" });
+
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 0);
+    await expect(
+      fetchXaiModelCatalog({ access: token }, { fetchImpl: stalled, signal: controller.signal }),
+    ).resolves.toEqual({ kind: "cancelled" });
+  });
 });

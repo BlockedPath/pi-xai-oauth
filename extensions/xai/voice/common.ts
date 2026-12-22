@@ -31,13 +31,12 @@ export interface XaiLiveSocket {
   addEventListener(type: string, listener: (event: any) => void): void;
 }
 
-/** Open one voice WebSocket with handshake headers. */
 export type XaiLiveSocketFactory = (
   url: string,
   options: { headers: Record<string, string> },
 ) => XaiLiveSocket;
 
-/** Return a factory over the runtime's global WebSocket client, or undefined when it has none. */
+/** Build sockets with the runtime's own WebSocket client, when it has one. */
 export function defaultSocketFactory(): XaiLiveSocketFactory | undefined {
   const WebSocketImpl = (globalThis as any).WebSocket;
   if (typeof WebSocketImpl !== "function") return undefined;

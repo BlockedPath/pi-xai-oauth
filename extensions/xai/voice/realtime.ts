@@ -157,9 +157,14 @@ export async function connectXaiRealtime(
   let assistantFinal = false;
   let speechSequence = 0;
   let carry: Uint8Array | undefined;
-  // The first failure before `session.updated`; it can precede `settleReady`.
-  let handshakeError: XaiVoiceOperationError | undefined;
   let settleReady: ((error?: XaiVoiceOperationError) => void) | undefined;
+  let connectError: XaiVoiceOperationError | undefined;
+
+  // Kept as well as delivered: a socket may fail before the connect promise exists.
+  const failConnect = (error: XaiVoiceOperationError) => {
+    connectError ??= error;
+    settleReady?.(connectError);
+  };
 
   const send = (event: unknown) => {
     if (closed) return;
@@ -178,19 +183,11 @@ export async function connectXaiRealtime(
       // Teardown is best-effort.
     }
   };
-  const rejectHandshake = (message: string, code: XaiVoiceErrorCode) => {
-    if (handshakeError) return;
-    handshakeError = new XaiVoiceOperationError(message, code);
-    closeSocket();
-    settleReady?.(handshakeError);
-  };
   const end = (reason: string | undefined, code: XaiVoiceErrorCode = "network_failure") => {
-    if (!ready) {
-      rejectHandshake(reason ?? "Grok voice chat could not connect.", code);
-      return;
-    }
+    // Reject before closing, so a synchronous close event cannot mask the reason.
+    if (!ready) failConnect(new XaiVoiceOperationError(reason ?? "Grok voice chat could not connect.", code));
     closeSocket();
-    if (ended) return;
+    if (ended || !ready) return;
     ended = true;
     handlers.onClose(reason);
   };
@@ -201,7 +198,6 @@ export async function connectXaiRealtime(
 
   socket.addEventListener("open", () => send(buildXaiRealtimeSessionUpdate(options.voice, options.instructions)));
   socket.addEventListener("message", (event: any) => {
-    if (handshakeError) return;
     const data = event?.data;
     if (typeof data !== "string") return;
     if (Buffer.byteLength(data, "utf8") > XAI_TALK_MAX_MESSAGE_BYTES) {
@@ -217,14 +213,16 @@ export async function connectXaiRealtime(
     }
     const type = typeof message?.type === "string" ? message.type : "";
     if (!ready) {
+      // Frames can still arrive after a failed or cancelled handshake closed the socket.
+      if (closed) return;
       if (type === "session.updated") {
         ready = true;
         settleReady?.();
       } else if (type === "error") {
-        rejectHandshake(
+        failConnect(new XaiVoiceOperationError(
           "xAI refused the Grok voice chat session. Check that this account includes Grok voice.",
           "http_failure",
-        );
+        ));
       }
       return;
     }
@@ -302,7 +300,8 @@ export async function connectXaiRealtime(
     }
   });
   socket.addEventListener("error", () => {
-    end(ready ? "The Grok voice chat connection failed." : undefined);
+    if (!ready) failConnect(new XaiVoiceOperationError("Grok voice chat could not connect.", "network_failure"));
+    end("The Grok voice chat connection failed.");
   });
   socket.addEventListener("close", () => {
     closed = true;
@@ -311,20 +310,25 @@ export async function connectXaiRealtime(
 
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
-      rejectHandshake("Grok voice chat timed out while connecting.", "timeout");
+      settle(new XaiVoiceOperationError("Grok voice chat timed out while connecting.", "timeout"));
     }, dependencies.connectTimeoutMs ?? XAI_TALK_CONNECT_TIMEOUT_MS);
-    const onAbort = () => rejectHandshake("Grok voice chat was cancelled.", "cancelled");
+    const onAbort = () => settle(new XaiVoiceOperationError("Grok voice chat was cancelled.", "cancelled"));
     function settle(error?: XaiVoiceOperationError) {
       if (!settleReady) return;
       settleReady = undefined;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
-      if (error) reject(error);
-      else resolve();
+      if (error) {
+        closeSocket();
+        reject(error);
+      } else {
+        resolve();
+      }
     }
     settleReady = settle;
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    if (ready || handshakeError) settle(handshakeError);
+    if (connectError) settle(connectError);
+    else if (ready) settle();
   });
 
   return {

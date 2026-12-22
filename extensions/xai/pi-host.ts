@@ -10,67 +10,12 @@
  * `ExtensionContext` directly).
  */
 
-/** A Pi model, as far as credential resolution identifies it. */
-export interface PiModelView {
-  provider?: string;
-  id?: string;
-}
-
-/** One entry of Pi's credential store; only the discriminating fields are read. */
-export interface PiStoredCredentialView {
-  type?: string;
-  access?: unknown;
-  expires?: unknown;
-}
-
-/** Request headers from Pi; later versions use null to suppress a header. */
-export type PiRequestHeadersView = Record<string, string | null>;
-
-/** Pi's resolved request auth, flattened so callers check `ok` and each field. */
-export interface PiRequestAuthView {
-  ok: boolean;
-  apiKey?: string;
-  headers?: PiRequestHeadersView;
-  error?: string;
-}
-
-/** The result of Pi's newer `getAuth`/`getProviderAuth` lookups. */
-export interface PiAuthResolutionView {
-  auth?: { apiKey?: string; headers?: PiRequestHeadersView };
-}
-
-/** Pi's model runtime; `getAuth` is absent on the oldest supported versions. */
-export interface PiAuthRuntimeView {
-  getAuth?(target: PiModelView | string): Promise<PiAuthResolutionView | undefined>;
-}
-
-/**
- * Pi's model registry, limited to model lookup and auth. Every member is
- * optional because the supported Pi versions expose different subsets.
- */
-export interface PiModelRegistryView extends PiAuthRuntimeView {
-  modelRuntime?: PiAuthRuntimeView;
-  authStorage?: { get?(providerId: string): PiStoredCredentialView | undefined };
-  find?(providerId: string, modelId: string): PiModelView | undefined;
-  isUsingOAuth?(model: PiModelView): boolean;
-  getProviderAuthStatus?(providerId: string): { configured?: boolean; source?: string } | undefined;
-  getApiKeyAndHeaders?(model: PiModelView): Promise<PiRequestAuthView>;
-  getProviderAuth?(providerId: string): Promise<PiAuthResolutionView | undefined>;
-}
-
 /**
  * Context fields some Pi builds supply beyond the typed `ExtensionContext`;
  * read them defensively and never assume they exist.
  */
 export interface PiContextExtras {
-  modelRuntime?: PiAuthRuntimeView;
-  apiKey?: string;
-}
-
-/** Any Pi context, limited to the fields credential resolution reads. */
-export interface PiAuthContextView extends PiContextExtras {
-  model?: PiModelView;
-  modelRegistry?: PiModelRegistryView;
+  modelRuntime?: unknown;
 }
 
 export type PiNotifyLevel = "info" | "warning" | "error";
@@ -121,9 +66,55 @@ export interface PiSessionManagerView {
 }
 
 /** Pi's command/shortcut context, limited to the fields this extension reads. */
-export interface PiCommandContextView extends PiAuthContextView {
+export interface PiCommandContextView {
   mode?: string;
   hasUI?: boolean;
   ui: PiUiView;
   sessionManager?: PiSessionManagerView;
+}
+
+/** A Pi registry model, limited to its identity. */
+export interface PiModelView {
+  id: string;
+  provider: string;
+}
+
+/** Request auth as Pi's registry resolves it; check `ok` before the credential fields. */
+export interface PiRequestAuth {
+  ok: boolean;
+  apiKey?: string;
+  headers?: Record<string, string | null | undefined>;
+  error?: string;
+}
+
+/** What `getAuth`/`getProviderAuth` resolve to; `auth` is missing without a credential. */
+export interface PiAuthResolution {
+  auth?: { apiKey?: string; headers?: Record<string, string | null | undefined> };
+}
+
+/** The runtime surface some Pi builds expose for resolving auth directly. */
+export interface PiAuthRuntimeView {
+  getAuth(target: unknown): Promise<PiAuthResolution | undefined>;
+}
+
+/**
+ * Pi's model registry, limited to the calls this extension makes. Every member
+ * is optional because the set differs across the supported peer range; probe
+ * before calling.
+ */
+export interface PiModelRegistryView {
+  find?(provider: string, modelId: string): PiModelView | undefined;
+  isUsingOAuth?(model: PiModelView): boolean;
+  getApiKeyAndHeaders?(model: PiModelView): Promise<PiRequestAuth>;
+  getProviderAuth?(provider: string): Promise<PiAuthResolution | undefined>;
+  getProviderAuthStatus?(provider: string): { configured?: boolean; source?: string } | undefined;
+  /** Pi 0.80 credential storage; later builds keep it private. */
+  authStorage?: { get?(provider: string): unknown };
+}
+
+/** The context fields used to resolve an xAI credential. */
+export interface PiCredentialContextView extends PiContextExtras {
+  model?: { id?: string; provider?: string };
+  modelRegistry?: PiModelRegistryView;
+  apiKey?: string;
 }

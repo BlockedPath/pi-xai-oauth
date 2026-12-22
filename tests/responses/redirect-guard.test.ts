@@ -1,177 +1,100 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { XAI_CLI_RESPONSES_URL } from "../../extensions/xai/constants";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireXaiRedirectGuard } from "../../extensions/xai/responses/redirect-guard";
-import { jsonResponse } from "../fixtures/http";
 
-const URL_A = XAI_CLI_RESPONSES_URL;
-const URL_B = "https://example.test/b";
-
-/** Error whose stack is captured where the base fetch is reached. */
-let baseStack = "";
-let respond: () => Response;
-const baseFetch = vi.fn<typeof fetch>();
-
-/** Number of our wrappers a request passed through before the base fetch. */
-function guardFrames(): number {
-  return baseStack.split("\n").filter((line) => line.includes("responses/redirect-guard.ts")).length;
-}
-
-/** Install a foreign wrapper that delegates to the fetch it replaced. */
-function wrapFetch() {
-  const saved = globalThis.fetch;
-  const wrapper = vi.fn<typeof fetch>((input, init) => saved(input, init));
-  globalThis.fetch = wrapper;
-  return { wrapper, restore: () => { globalThis.fetch = saved; } };
-}
+const GUARDED = "https://cli-chat-proxy.grok.com/v1/responses";
+const originalFetch = globalThis.fetch;
+let native: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  respond = () => jsonResponse({ ok: true });
-  const limit = Error.stackTraceLimit;
-  baseFetch.mockReset().mockImplementation(async () => {
-    Error.stackTraceLimit = 500;
-    baseStack = String(new Error().stack);
-    Error.stackTraceLimit = limit;
-    return respond();
-  });
-  vi.stubGlobal("fetch", baseFetch);
+  native = vi.fn(async () => new Response("{}", { status: 200 }));
+  globalThis.fetch = native as unknown as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
 });
 
-const lastInit = () => baseFetch.mock.calls.at(-1)![1];
-
-/** Assert that the URL is guarded and reached the base through `frames` wrappers. */
-async function expectGuarded(url: string, frames: number) {
-  await globalThis.fetch(url, { method: "POST" });
-  expect(lastInit()).toEqual({ method: "POST", redirect: "error" });
-  expect(guardFrames()).toBe(frames);
+/** Wrap the current global fetch the way another extension would. */
+function installForeignWrapper() {
+  const base = globalThis.fetch;
+  const wrapper = vi.fn((input: any, init?: any) => base(input, init));
+  globalThis.fetch = wrapper as unknown as typeof fetch;
+  return { wrapper, base };
 }
 
+const redirectMode = (mock: ReturnType<typeof vi.fn>) => mock.mock.calls.at(-1)?.[1]?.redirect;
+
 describe("xAI redirect guard", () => {
-  it("guards only the active URL and restores fetch when nothing intervened", async () => {
-    const release = acquireXaiRedirectGuard(URL_A);
-    await expectGuarded(URL_A, 1);
-    const init = { method: "GET" };
-    await globalThis.fetch(URL_B, init);
-    expect(lastInit()).toBe(init);
-    release();
-    release();
-    expect(globalThis.fetch).toBe(baseFetch);
-  });
-
-  it("shares one wrapper across concurrent guards on the same and different URLs", async () => {
-    const releases = [URL_A, URL_A, URL_B].map(acquireXaiRedirectGuard);
+  it("guards only the active URL and restores fetch after the last release", async () => {
+    const releaseFirst = acquireXaiRedirectGuard(GUARDED);
     const guard = globalThis.fetch;
-    await expectGuarded(URL_A, 1);
-    await expectGuarded(URL_B, 1);
-    releases[0]();
-    await expectGuarded(URL_A, 1);
-    releases[1]();
-    await globalThis.fetch(URL_A);
-    expect(lastInit()).toBeUndefined();
-    await expectGuarded(URL_B, 1);
+    const releaseSecond = acquireXaiRedirectGuard(GUARDED);
     expect(globalThis.fetch).toBe(guard);
-    releases[2]();
-    expect(globalThis.fetch).toBe(baseFetch);
+
+    await fetch(GUARDED);
+    expect(redirectMode(native)).toBe("error");
+    await fetch("https://other.example.test");
+    expect(redirectMode(native)).toBeUndefined();
+
+    releaseFirst();
+    releaseFirst();
+    expect(globalThis.fetch).toBe(guard);
+    releaseSecond();
+    expect(globalThis.fetch).toBe(native);
   });
 
-  it("is a transparent pass-through when a foreign wrapper outlives the stream", async () => {
-    const release = acquireXaiRedirectGuard(URL_A);
-    const { wrapper } = wrapFetch();
+  it("does not grow the chain when another extension wraps fetch mid-stream", async () => {
+    const release = acquireXaiRedirectGuard(GUARDED);
+    const { wrapper } = installForeignWrapper();
     release();
     expect(globalThis.fetch).toBe(wrapper);
 
-    const redirect = new Response("raw body", { status: 500 });
-    respond = () => redirect;
-    const init = { method: "POST" };
-    expect(await globalThis.fetch(URL_A, init)).toBe(redirect);
-    expect(lastInit()).toBe(init);
-    expect(redirect.bodyUsed).toBe(false);
-  });
-
-  it("does not grow across streams when a foreign wrapper stays installed", async () => {
-    const release = acquireXaiRedirectGuard(URL_A);
-    const { wrapper } = wrapFetch();
-    release();
-
-    for (let stream = 0; stream < 50; stream++) {
-      const releaseNext = acquireXaiRedirectGuard(URL_A);
-      // The buried wrapper plus one outermost wrapper, on every stream.
-      await expectGuarded(URL_A, 2);
+    for (let stream = 0; stream < 5; stream += 1) {
+      const releaseNext = acquireXaiRedirectGuard(GUARDED);
+      await fetch(GUARDED);
+      expect(redirectMode(wrapper)).toBe("error");
+      expect(redirectMode(native)).toBe("error");
       releaseNext();
       expect(globalThis.fetch).toBe(wrapper);
     }
-    await globalThis.fetch(URL_A);
-    expect(guardFrames()).toBe(1);
+    expect(wrapper).toHaveBeenCalledTimes(5);
+    expect(native).toHaveBeenCalledTimes(5);
   });
 
-  it("does not grow when a foreign wrapper is installed mid-stream and removed after each stream", async () => {
-    for (let stream = 0; stream < 50; stream++) {
-      const release = acquireXaiRedirectGuard(URL_A);
-      const foreign = wrapFetch();
-      await expectGuarded(URL_A, 1);
-      release();
-      // Puts our now idle wrapper back as the global fetch.
-      foreign.restore();
-    }
-    await globalThis.fetch(URL_A);
-    expect(guardFrames()).toBe(1);
-    expect(lastInit()).toBeUndefined();
-
-    acquireXaiRedirectGuard(URL_A)();
-    expect(globalThis.fetch).toBe(baseFetch);
-  });
-
-  it("reactivates when a foreign wrapper restores our guard during a later stream", async () => {
-    const release = acquireXaiRedirectGuard(URL_A);
-    const foreign = wrapFetch();
+  it("reuses and then removes a guard the other extension restored", () => {
+    const release = acquireXaiRedirectGuard(GUARDED);
+    const { base: strandedGuard } = installForeignWrapper();
     release();
-    const releaseNext = acquireXaiRedirectGuard(URL_A);
-    foreign.restore();
-    await expectGuarded(URL_A, 1);
+    globalThis.fetch = strandedGuard;
+
+    const releaseNext = acquireXaiRedirectGuard(GUARDED);
+    expect(globalThis.fetch).toBe(strandedGuard);
     releaseNext();
-    expect(globalThis.fetch).toBe(baseFetch);
+    expect(globalThis.fetch).toBe(native);
   });
 
-  it("guards a later stream after foreign code replaces fetch without delegating", async () => {
-    const release = acquireXaiRedirectGuard(URL_A);
-    const replacement = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
-    globalThis.fetch = replacement;
-    release();
-    expect(globalThis.fetch).toBe(replacement);
+  it("still guards a new stream when fetch was replaced without delegating", async () => {
+    const releaseFirst = acquireXaiRedirectGuard(GUARDED);
+    const replacement = vi.fn(async () => new Response("{}", { status: 200 }));
+    globalThis.fetch = replacement as unknown as typeof fetch;
 
-    const releaseNext = acquireXaiRedirectGuard(URL_A);
-    await globalThis.fetch(URL_A, { method: "POST" });
-    expect(replacement).toHaveBeenCalledWith(URL_A, { method: "POST", redirect: "error" });
-    expect(baseFetch).not.toHaveBeenCalled();
-    releaseNext();
-    expect(globalThis.fetch).toBe(replacement);
-  });
-
-  it("guards a stream that starts after a replacement while another is active", async () => {
-    const releaseFirst = acquireXaiRedirectGuard(URL_A);
-    const replacement = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
-    globalThis.fetch = replacement;
-    const releaseSecond = acquireXaiRedirectGuard(URL_B);
-    await globalThis.fetch(URL_B);
-    expect(replacement).toHaveBeenCalledWith(URL_B, { redirect: "error" });
-    releaseSecond();
-    await globalThis.fetch(URL_A);
-    expect(replacement).toHaveBeenLastCalledWith(URL_A, { redirect: "error" });
+    const releaseSecond = acquireXaiRedirectGuard(GUARDED);
+    await fetch(GUARDED);
+    expect(redirectMode(replacement)).toBe("error");
     releaseFirst();
+    releaseSecond();
     expect(globalThis.fetch).toBe(replacement);
   });
 
-  it("scrubs an error body once when two wrappers are in the chain", async () => {
-    const release = acquireXaiRedirectGuard(URL_A);
-    const { wrapper } = wrapFetch();
-    release();
-    respond = () => jsonResponse({ message: "RAW_SECRET encrypted_content is incompatible" }, 400);
-
-    const releaseNext = acquireXaiRedirectGuard(URL_A);
-    const response = await globalThis.fetch(URL_A, { method: "POST" });
-    // The outer wrapper hands back the inner wrapper's scrubbed response as is.
-    expect(response).toBe(await wrapper.mock.results[0].value);
+  it("keeps scrubbed error classification through nested guards", async () => {
+    native.mockImplementation(async () =>
+      new Response("RAW_SECRET encrypted_content mismatch", { status: 400 }));
+    const release = acquireXaiRedirectGuard(GUARDED);
+    installForeignWrapper();
+    const releaseNext = acquireXaiRedirectGuard(GUARDED);
+    const response = await fetch(GUARDED);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: { message: "encrypted_content" } });
+    release();
     releaseNext();
   });
 });

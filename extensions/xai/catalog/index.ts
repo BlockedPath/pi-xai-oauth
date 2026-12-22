@@ -104,8 +104,8 @@ export async function fetchXaiModelCatalog(
     try {
       const body = await readBoundedResponseText(response, {
         maxBytes: XAI_MODEL_CATALOG_MAX_BYTES,
-        signal: abort.signal,
         overflowError: () => new XaiCatalogValidationError(),
+        signal: abort.signal,
       });
       if (options.signal?.aborted) return { kind: "cancelled" };
       const models = normalizeXaiCatalogPayload(JSON.parse(body));

@@ -73,6 +73,7 @@ export default async function (pi: ExtensionAPI) {
     needsSessionRefresh = selection.needsAuthenticatedRefresh;
     setXaiRuntimeModels(currentModels);
     if (replaceExisting) pi.unregisterProvider(XAI_PROVIDER_ID);
+    // Pi's ProviderConfig differs across the supported peer range, so cast only here.
     pi.registerProvider(XAI_PROVIDER_ID, providerConfig() as any);
   };
 

@@ -1,21 +1,22 @@
 import { xaiHttpErrorFromResponse } from "../wire";
 
 const guardedRedirectUrls = new Map<string, number>();
-/** Every wrapper this module created, mapped to the fetch it wraps. */
-const guardBases = new WeakMap<typeof fetch, typeof fetch>();
-/** Responses already scrubbed by an inner guard. */
-const scrubbedResponses = new WeakSet<Response>();
+/** Every guard this module installed, mapped to the fetch it wraps. */
+const guardBaseFetch = new WeakMap<typeof fetch, typeof fetch>();
 
 function fetchRequestUrl(input: string | URL | Request): string {
   return input instanceof Request ? input.url : String(input);
 }
 
-function createGuardFetch(baseFetch: typeof fetch): typeof fetch {
-  const guardFetch: typeof fetch = async (input, init) => {
+function createRedirectGuard(baseFetch: typeof fetch): typeof fetch {
+  const guard: typeof fetch = async (input, init) => {
     const requestUrl = fetchRequestUrl(input);
-    if (!guardedRedirectUrls.has(requestUrl)) return baseFetch(input, init);
-    const response = await baseFetch(input, { ...init, redirect: "error" });
-    if (response.ok || scrubbedResponses.has(response)) return response;
+    const guarded = guardedRedirectUrls.has(requestUrl);
+    const response = await baseFetch(
+      input,
+      guarded ? { ...init, redirect: "error" } : init,
+    );
+    if (!guarded || response.ok) return response;
     const requestSignal =
       init?.signal ?? (input instanceof Request ? input.signal : undefined);
     const error = await xaiHttpErrorFromResponse(
@@ -29,32 +30,29 @@ function createGuardFetch(baseFetch: typeof fetch): typeof fetch {
         : error.code === "proxy-version-gate"
           ? "update_required"
           : "request failed";
-    const scrubbed = new Response(JSON.stringify({ error: { message: marker } }), {
+    return new Response(JSON.stringify({ error: { message: marker } }), {
       status: response.status,
       statusText: response.statusText,
       headers: { "Content-Type": "application/json" },
     });
-    scrubbedResponses.add(scrubbed);
-    return scrubbed;
   };
-  guardBases.set(guardFetch, baseFetch);
-  return guardFetch;
+  guardBaseFetch.set(guard, baseFetch);
+  return guard;
 }
 
 /**
  * Reject redirects for one active xAI URL while leaving unrelated fetches unchanged.
  *
- * Concurrent callers share the outermost wrapper until the final URL guard is
- * released. Another extension may wrap `globalThis.fetch` meanwhile, which
- * leaves our wrapper in its chain as a pass-through. A wrapper that is outermost
- * again is reused. Any other outermost fetch gets a new wrapper, even if it may
- * still call an older one: whether it does is unknowable, and assuming so would
- * drop redirect protection when it does not. The final release removes that
- * wrapper, so sequential streams never accumulate them.
+ * A guard must be the outermost `globalThis.fetch` whenever an xAI stream
+ * starts. If another extension wrapped or replaced fetch since, there is no way
+ * to tell whether it still delegates to an earlier guard, so a new one goes on
+ * top; a guard that is already outermost is reused instead of being wrapped
+ * again. The last release removes every guard left on the outside, which keeps
+ * the chain from growing with the number of streams.
  */
 export function acquireXaiRedirectGuard(url: string): () => void {
-  if (!guardBases.has(globalThis.fetch)) {
-    globalThis.fetch = createGuardFetch(globalThis.fetch);
+  if (!guardBaseFetch.has(globalThis.fetch)) {
+    globalThis.fetch = createRedirectGuard(globalThis.fetch);
   }
   guardedRedirectUrls.set(url, (guardedRedirectUrls.get(url) ?? 0) + 1);
 
@@ -66,7 +64,10 @@ export function acquireXaiRedirectGuard(url: string): () => void {
     if (remaining > 0) guardedRedirectUrls.set(url, remaining);
     else guardedRedirectUrls.delete(url);
     if (guardedRedirectUrls.size > 0) return;
-    const baseFetch = guardBases.get(globalThis.fetch);
-    if (baseFetch) globalThis.fetch = baseFetch;
+    let baseFetch = guardBaseFetch.get(globalThis.fetch);
+    while (baseFetch) {
+      globalThis.fetch = baseFetch;
+      baseFetch = guardBaseFetch.get(baseFetch);
+    }
   };
 }

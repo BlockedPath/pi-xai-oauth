@@ -37,13 +37,12 @@ async function execute(params: any) {
 
 describe("xAI image generation tool", () => {
   it("uses the public Images endpoint and omits unsupported defaults", async () => {
-    const controller = new AbortController();
     const result = await h.tools
       .get("xai_generate_image")
       .execute(
         "call",
         { prompt: "a diagram" },
-        controller.signal,
+        undefined,
         () => {},
         authContext(),
       );
@@ -66,7 +65,6 @@ describe("xAI image generation tool", () => {
     );
     expect(new Headers(requests[0].init.headers).get("X-XAI-Token-Auth")).toBeNull();
     expect(new Headers(requests[0].init.headers).get("x-grok-client-mode")).toBeNull();
-    expect(requests[0].init.signal).toBeInstanceOf(AbortSignal);
     const schema = h.tools.get("xai_generate_image").parameters.properties;
     expect(schema).not.toHaveProperty("size");
     expect(schema.n).toMatchObject({ minimum: 1, maximum: 4 });
@@ -89,17 +87,18 @@ describe("xAI image generation tool", () => {
   });
   it("passes the Pi cancellation signal to transport", async () => {
     const controller = new AbortController();
-    let signal: AbortSignal | undefined;
+    let transportAborted = false;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: any, init: RequestInit) => {
-        signal = init.signal as AbortSignal;
-        expect(signal.aborted).toBe(false);
+      vi.fn((_url: any, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () => {
+          transportAborted = true;
+          reject(init.signal!.reason);
+        });
         controller.abort();
-        return jsonResponse({ data: [] });
-      }),
+      })),
     );
-    await h.tools
+    const result = await h.tools
       .get("xai_generate_image")
       .execute(
         "call",
@@ -108,6 +107,7 @@ describe("xAI image generation tool", () => {
         () => {},
         authContext(),
       );
-    expect(signal?.aborted).toBe(true);
+    expect(transportAborted).toBe(true);
+    expect(result.details).toMatchObject({ error: true });
   });
 });

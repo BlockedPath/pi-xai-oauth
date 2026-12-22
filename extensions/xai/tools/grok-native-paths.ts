@@ -118,27 +118,26 @@ export async function openUnfollowedFile(
 }
 
 /**
- * Read from an open handle to EOF, stopping one byte past `maxBytes`.
- * A result longer than `maxBytes` means the file is over the cap, even when it
- * grew after a caller's `stat()`. `beforeChunk` runs before every read so
- * callers can enforce cancellation and deadlines.
+ * Read at most `maxBytes` from an open handle, counting bytes as they arrive so
+ * a file that grows after its `stat` cannot exceed the cap. `overflow` reports
+ * that more data was available than allowed.
  */
-export async function readCappedBytes(
+export async function readBoundedHandle(
   handle: Awaited<ReturnType<typeof open>>,
   maxBytes: number,
-  beforeChunk: () => void,
-): Promise<Buffer> {
+  checkBudget: () => void,
+): Promise<{ bytes: Buffer; overflow: boolean }> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
   while (totalBytes <= maxBytes) {
-    beforeChunk();
+    checkBudget();
     const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes + 1 - totalBytes));
     const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
     if (bytesRead === 0) break;
     chunks.push(chunk.subarray(0, bytesRead));
     totalBytes += bytesRead;
   }
-  return Buffer.concat(chunks, totalBytes);
+  return { bytes: Buffer.concat(chunks, totalBytes), overflow: totalBytes > maxBytes };
 }
 
 /** Read a bounded UTF-8 text file through an unfollowed handle. */
@@ -162,12 +161,12 @@ export async function readContainedTextFile(
       );
     }
 
-    const bytes = await readCappedBytes(
+    const { bytes, overflow } = await readBoundedHandle(
       handle,
       MAX_GROK_NATIVE_TEXT_FILE_BYTES,
       () => throwIfAborted(signal),
     );
-    if (bytes.length > MAX_GROK_NATIVE_TEXT_FILE_BYTES) {
+    if (overflow) {
       throw new Error(
         `Refusing to read more than ${MAX_GROK_NATIVE_TEXT_FILE_BYTES} bytes from ${requestedPath}`,
       );
@@ -193,7 +192,7 @@ export async function writeContainedTextFile(
       absolutePath,
       constants.O_WRONLY | nonBlockFlag(),
     ).catch((error: NodeJS.ErrnoException) => {
-      // A FIFO without a reader refuses a non-blocking write open with ENXIO.
+      // A non-blocking write open of a FIFO without a reader fails with ENXIO.
       if (error.code === "ENXIO") throw new Error(`Not a file: ${requestedPath}`);
       throw error;
     });

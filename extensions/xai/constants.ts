@@ -57,10 +57,13 @@ export const XAI_MODEL_CATALOG_MAX_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 export const XAI_MODEL_CATALOG_TIMEOUT_MS = 5 * 1000;
 export const XAI_MODEL_CATALOG_MAX_BYTES = 1024 * 1024;
 
-// Reasoning, multi-agent and research calls return only once finished; xAI's own
-// SDK examples raise the client timeout to 3600 seconds for reasoning models.
-export const XAI_JSON_REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
-export const XAI_JSON_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+/**
+ * Whole-request deadline for non-streaming JSON calls. Multi-agent and deep
+ * research calls answer only once finished, so this bounds a stalled peer
+ * rather than expressing an expected duration.
+ */
+export const XAI_JSON_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
+export const XAI_JSON_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 export const XAI_USAGE_TIMEOUT_MS = 15 * 1000;
 export const XAI_USAGE_MAX_RESPONSE_BYTES = 64 * 1024;
@@ -98,7 +101,6 @@ export function isXaiToolCompatibleProvider(
 }
 export const DEFAULT_XAI_MODEL = "grok-4.6";
 export const DEFAULT_XAI_IMAGE_MODEL = "grok-imagine-image-2.0";
-export const DEFAULT_XAI_MULTI_AGENT_MODEL = "grok-4.20-multi-agent-0309";
 
 /** Private pi dispatch names mapped to the official Grok model-facing surface. */
 export const XAI_GROK_NATIVE_TOOL_NAME_MAP = {

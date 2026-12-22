@@ -67,14 +67,6 @@ const XAI_ROUTES: Record<XaiCredentialKind, Record<XaiRequestKind, XaiRoute>> = 
   },
 };
 
-/**
- * Return whether this package's authenticated catalog decides which models a
- * credential may request. API keys and Pi's built-in `xai` catalog do not use it.
- */
-export function credentialUsesXaiPackageCatalog(credential: XaiCredential): boolean {
-  return credential.kind === "oauth-session" && credential.catalogScope !== "host";
-}
-
 /** Resolve an xAI endpoint from credential provenance and request kind. */
 export function resolveXaiRoute(credentialKind: XaiCredentialKind, requestKind: XaiRequestKind): XaiRoute {
   return { ...XAI_ROUTES[credentialKind][requestKind] };
