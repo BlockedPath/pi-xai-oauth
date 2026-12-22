@@ -105,13 +105,15 @@ export async function fetchXaiModelCatalog(
       const body = await readBoundedResponseText(response, {
         maxBytes: XAI_MODEL_CATALOG_MAX_BYTES,
         overflowError: () => new XaiCatalogValidationError(),
+        signal: abort.signal,
       });
       if (options.signal?.aborted) return { kind: "cancelled" };
       const models = normalizeXaiCatalogPayload(JSON.parse(body));
       if (options.signal?.aborted) return { kind: "cancelled" };
       return { kind: "success", models };
     } catch {
-      return { kind: options.signal?.aborted ? "cancelled" : "invalid-success" };
+      if (options.signal?.aborted) return { kind: "cancelled" };
+      return { kind: abort.timedOut() ? "transient" : "invalid-success" };
     }
   } finally {
     abort.dispose();

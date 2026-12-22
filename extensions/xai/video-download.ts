@@ -1,6 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
+import { throwIfAborted } from "./abort";
 import { XAI_USER_AGENT } from "./constants";
 import {
   IMAGE_TO_VIDEO_DOWNLOAD_TIMEOUT_MS,
@@ -84,7 +85,9 @@ function safeVideoUrl(value: string): URL {
   }
   if (
     url.protocol !== "https:" || url.username || url.password || url.hash ||
-    (url.port && url.port !== "443") || !url.hostname || isIP(url.hostname)
+    (url.port && url.port !== "443") || !url.hostname ||
+    // URL keeps the brackets around IPv6 literals, which isIP does not accept.
+    isIP(url.hostname.replace(/^\[|\]$/g, ""))
   ) throw new VideoDownloadError();
   return url;
 }
@@ -113,6 +116,8 @@ export async function downloadXaiVideo(options: {
   if (options.signal?.aborted) controller.abort();
   const timeout = setTimeout(() => controller.abort(), dependencies.timeoutMs ?? IMAGE_TO_VIDEO_DOWNLOAD_TIMEOUT_MS);
   try {
+    // An already-aborted signal never fires "abort", so the race below cannot see it.
+    throwIfAborted(controller.signal);
     const addresses = await Promise.race([
       lookup(url.hostname, { all: true, verbatim: true }) as Promise<AddressRecord[]>,
       new Promise<never>((_resolve, reject) => controller.signal.addEventListener(
@@ -145,6 +150,9 @@ export async function downloadXaiVideo(options: {
           "User-Agent": XAI_USER_AGENT,
         },
         servername: url.hostname,
+        // A pooled keep-alive socket would skip both the pinned lookup and the
+        // secureConnect address check below.
+        agent: false,
         family: 4,
         autoSelectFamily: false,
         signal: controller.signal,

@@ -27,8 +27,10 @@ jobs:
     environment: release
     steps:
       - name: Check out the released tag
-        uses: actions/checkout@v7
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
           ref: ${{ github.event.release.tag_name }}
           fetch-depth: 0
 
@@ -38,7 +40,8 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
 
       - name: Set up Node and the npm registry
-        uses: actions/setup-node@v7
+        # actions/setup-node v7.0.0
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: https://registry.npmjs.org
@@ -113,7 +116,8 @@ jobs:
           echo "GITHUB_TARBALL=$RUNNER_TEMP/release/$MIRROR_FILENAME" >> "$GITHUB_ENV"
 
       - name: Set up the GitHub Packages registry
-        uses: actions/setup-node@v7
+        # actions/setup-node v7.0.0
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: https://npm.pkg.github.com

@@ -7,6 +7,7 @@ import {
   nonBlockFlag,
   openUnfollowedFile,
   physicalWorkspaceSearchPath,
+  readBoundedHandle,
   throwIfAborted,
 } from "./grok-native-paths";
 
@@ -345,6 +346,13 @@ export async function runLocalGrep(
   const sharedContext = boundedContext(params.context);
   const beforeContext = boundedContext(params.beforeContext ?? sharedContext);
   const afterContext = boundedContext(params.afterContext ?? sharedContext);
+  createSafeRegexMatcher(params.pattern, !!params.ignoreCase, !!params.multiline);
+  if (limit === 0) {
+    return {
+      content: [{ type: "text" as const, text: "[0 output line limit reached]" }],
+      details: { outputLimitReached: true, byteLimitReached: false, scanLimitReached: false },
+    };
+  }
   const files = await collectLocalFiles(
     searchPath,
     searchPath,
@@ -374,12 +382,11 @@ export async function runLocalGrep(
     return true;
   };
 
-  createSafeRegexMatcher(params.pattern, !!params.ignoreCase, !!params.multiline);
   const matcherWorker = new GrokGrepMatcher();
   try {
     for (const filePath of files) {
     checkGrepBudget(signal, deadline);
-    if (limit > 0 && outputCount >= limit) {
+    if (outputCount >= limit) {
       limitReached = true;
       break;
     }
@@ -392,12 +399,24 @@ export async function runLocalGrep(
       );
       const info = await handle.stat();
       if (!info.isFile() || info.size > MAX_GROK_GREP_FILE_BYTES) continue;
-      if (totalScannedBytes + info.size > MAX_GROK_GREP_TOTAL_BYTES) {
+      const remainingBytes = MAX_GROK_GREP_TOTAL_BYTES - totalScannedBytes;
+      if (info.size > remainingBytes) {
         scanLimitReached = true;
         break;
       }
-      totalScannedBytes += info.size;
-      rawContent = await handle.readFile("utf8");
+      const { bytes, overflow } = await readBoundedHandle(
+        handle,
+        Math.min(MAX_GROK_GREP_FILE_BYTES, remainingBytes),
+        () => checkGrepBudget(signal, deadline),
+      );
+      totalScannedBytes += bytes.length;
+      if (totalScannedBytes > MAX_GROK_GREP_TOTAL_BYTES) {
+        scanLimitReached = true;
+        break;
+      }
+      // The file outgrew the per-file cap after stat: skip it like any large file.
+      if (overflow) continue;
+      rawContent = bytes.toString("utf8");
     } catch (error) {
       skipUnreadableSearchEntry(error);
       continue;

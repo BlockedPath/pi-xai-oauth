@@ -5,7 +5,8 @@ import { throwIfAborted } from "../abort";
 import { IMAGE_EDIT_OUTPUT_DIRECTORY_MODE, IMAGE_EDIT_OUTPUT_FILE_MODE } from "./constants";
 import type { SavedImageOutput, VerifiedImageBytes } from "./types";
 
-interface ReadonlySessionLocation {
+/** The session manager calls needed to place private output files. */
+export interface ReadonlySessionLocation {
   getSessionDir(): string;
   getSessionId(): string;
 }

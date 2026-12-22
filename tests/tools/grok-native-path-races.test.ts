@@ -1,4 +1,5 @@
-import { constants, symlinkSync, unlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, constants, symlinkSync, truncateSync, unlinkSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ import { createTempDir } from "../fixtures/temp";
 
 const openHooks = vi.hoisted(() => ({
   beforeOpen: undefined as ((path: string, flags: number | string | undefined) => void) | undefined,
+  afterStat: undefined as ((path: string) => void) | undefined,
 }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -24,7 +26,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       const path = String(args[0]);
       const flags = args[1] as number | string | undefined;
       openHooks.beforeOpen?.(path, flags);
-      return await (actual.open as any)(...args);
+      const handle = await (actual.open as any)(...args);
+      const stat = handle.stat.bind(handle);
+      handle.stat = async () => {
+        const info = await stat();
+        openHooks.afterStat?.(path);
+        return info;
+      };
+      return handle;
     },
     // Old grep used pathname readFile, whose internal open does not go through
     // the mocked `open`. Hook it so a revert still loses the race.
@@ -60,6 +69,7 @@ describe.runIf(process.platform !== "win32")("Grok-native leaf-symlink races", (
 
   afterEach(async () => {
     openHooks.beforeOpen = undefined;
+    openHooks.afterStat = undefined;
     setXaiRuntimeModels(CURATED_FALLBACK_MODELS);
     await Promise.all([temp.cleanup(), outside.cleanup()]);
   });
@@ -132,5 +142,33 @@ describe.runIf(process.platform !== "win32")("Grok-native leaf-symlink races", (
     const result = await run("grep", { pattern: "OUTSIDE_SECRET", path: "." });
     expect(result.content[0].text).toBe("No matches found");
     expect(await readFile(leaked, "utf8")).toBe("OUTSIDE_SECRET");
+  });
+
+  it("fails instead of blocking when the leaf is swapped for a FIFO before the write", async () => {
+    await writeFile(join(temp.path, "fifo-target.txt"), "old");
+    openHooks.beforeOpen = (path, flags) => {
+      if (!path.endsWith(`${sep}fifo-target.txt`) || !isWriteOpen(flags)) return;
+      openHooks.beforeOpen = undefined;
+      unlinkSync(path);
+      execFileSync("mkfifo", [path]);
+    };
+
+    await expect(
+      run("search_replace", { file_path: "fifo-target.txt", old_string: "old", new_string: "new" }),
+    ).rejects.toThrow("Not a file: fifo-target.txt");
+  });
+
+  it("skips a grep file that outgrows the per-file cap after its stat", async () => {
+    await writeFile(join(temp.path, "growing.txt"), "find-me\n");
+    await writeFile(join(temp.path, "steady.txt"), "find-me\n");
+    openHooks.afterStat = (path) => {
+      if (!path.endsWith(`${sep}growing.txt`)) return;
+      openHooks.afterStat = undefined;
+      truncateSync(path, 5_000_000);
+      appendFileSync(path, "find-me\n");
+    };
+
+    const result = await run("grep", { pattern: "find-me", path: ".", output_mode: "files_with_matches" });
+    expect(result.content[0].text).toBe("steady.txt");
   });
 });

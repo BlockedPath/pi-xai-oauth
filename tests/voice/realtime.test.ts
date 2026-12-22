@@ -5,6 +5,7 @@ import {
   xaiRealtimeUrl,
   type XaiRealtimeHandlers,
 } from "../../extensions/xai/voice/realtime";
+import { XAI_TALK_MAX_MESSAGE_BYTES } from "../../extensions/xai/voice/constants";
 import { speechPcm } from "../fixtures/audio";
 import { FakeSocket, startFakeWsServer } from "../fixtures/sockets";
 
@@ -79,6 +80,8 @@ describe("xAI realtime voice chat", () => {
 
   it.each([
     ["an error event before ready", (socket: FakeSocket) => socket.message({ type: "error", error: { message: "secret detail" } }), /xAI refused the Grok voice chat session/],
+    ["an oversized frame", (socket: FakeSocket) => socket.message("x".repeat(XAI_TALK_MAX_MESSAGE_BYTES + 1)), /oversized message/],
+    ["a malformed frame", (socket: FakeSocket) => socket.message("{secret"), /invalid message/],
     ["a socket error", (socket: FakeSocket) => socket.emit("error"), /could not connect/],
     ["a close", (socket: FakeSocket) => socket.emit("close"), /could not connect/],
   ])("rejects %s without reflecting xAI text", async (_name, trigger, message) => {
@@ -90,6 +93,41 @@ describe("xAI realtime voice chat", () => {
     expect(error.message).toMatch(message);
     expect(error.message).not.toMatch(/secret/);
     expect(events).toEqual([]);
+  });
+
+  it("keeps the frame error when closing the socket reports a close synchronously", async () => {
+    const { pending, socket, events } = open();
+    socket().close = () => socket().emit("close");
+    socket().message("{");
+    await expect(pending).rejects.toMatchObject({
+      code: "invalid_response",
+      message: "Grok voice chat received an invalid message.",
+    });
+    // Late frames must not revive the rejected conversation.
+    socket().message({ type: "session.updated" });
+    socket().emit("close");
+    expect(events).toEqual([]);
+  });
+
+  it("settles when the socket becomes ready or fails before the connect promise exists", async () => {
+    const connect = (early: string) => connectXaiRealtime(
+      { credential, voice: "ara", instructions: "" },
+      handlers().value,
+      {
+        createSocket: (url, init) => {
+          const socket = new FakeSocket(url, init);
+          const listen = socket.addEventListener.bind(socket);
+          socket.addEventListener = (type, listener) => {
+            listen(type, listener);
+            if (type === "close") socket.message(early);
+          };
+          return socket as any;
+        },
+        connectTimeoutMs: 1_000,
+      },
+    );
+    await expect(connect(JSON.stringify({ type: "session.updated" }))).resolves.toBeDefined();
+    await expect(connect("{")).rejects.toMatchObject({ code: "invalid_response" });
   });
 
   it("times out, cancels, and requires a WebSocket client", async () => {

@@ -636,7 +636,7 @@ Opt-in text generation with full reasoning and stateful conversations. Enable it
 
 ### `xai_multi_agent`
 
-Opt-in deep multi-agent research using Grok's multi-agent model plus native web and X search tools. Enable it through `/xai-tools` first.
+Opt-in deep multi-agent research using Grok's multi-agent model plus native web and X search tools. Enable it through `/xai-tools` first. With `xai-auth`, the account's catalog must include a multi-agent model; otherwise the tool says so without sending a request, and `xai_deep_research` is the alternative.
 
 ```json
 {

@@ -18,10 +18,27 @@ import {
 } from "./constants";
 import { getXaiRuntimeModels } from "./models";
 import { ensureFreshXaiCredentials } from "./oauth";
+import type {
+  PiAuthResolution,
+  PiAuthRuntimeView,
+  PiCredentialContextView,
+  PiModelRegistryView,
+  PiModelView,
+  PiRequestAuth,
+} from "./pi-host";
 import type { XaiCredential } from "./routing";
 
-function readPiStoredCredential(providerId: string, authPath: string): any {
-  const codingAgent = PiCodingAgent as any;
+interface StoredCredentialView {
+  type?: unknown;
+  access?: unknown;
+  expires?: unknown;
+}
+
+function readPiStoredCredential(providerId: string, authPath: string): StoredCredentialView | undefined {
+  // Exported only by some supported Pi versions, so probe instead of importing it.
+  const codingAgent = PiCodingAgent as {
+    readStoredCredential?: (providerId: string, authPath: string) => StoredCredentialView | undefined;
+  };
   if (typeof codingAgent.readStoredCredential === "function") {
     return codingAgent.readStoredCredential(providerId, authPath);
   }
@@ -155,14 +172,16 @@ export function getStartupXaiCatalogAuth(now = Date.now()): StartupXaiCatalogAut
  * Without an active compatible provider, keep scanning both for callers that
  * only supply a registry.
  */
-function xaiRegistryProviderIds(ctx: any): XaiToolCompatibleProviderId[] {
-  if (isXaiToolCompatibleProvider(ctx?.model?.provider)) {
-    return [ctx.model.provider];
-  }
+function xaiRegistryProviderIds(ctx: PiCredentialContextView | undefined): XaiToolCompatibleProviderId[] {
+  const activeProvider = ctx?.model?.provider;
+  if (isXaiToolCompatibleProvider(activeProvider)) return [activeProvider];
   return [...XAI_TOOL_COMPATIBLE_PROVIDER_IDS];
 }
 
-function xaiRegistryCandidateIds(ctx: any, providerId: XaiToolCompatibleProviderId): string[] {
+function xaiRegistryCandidateIds(
+  ctx: PiCredentialContextView | undefined,
+  providerId: XaiToolCompatibleProviderId,
+): string[] {
   return [
     ctx?.model?.provider === providerId ? ctx.model.id : undefined,
     DEFAULT_XAI_MODEL,
@@ -177,10 +196,13 @@ type LegacyStoredAuth =
   | { state: "unavailable" | "missing" | "non-oauth" }
   | { state: "oauth"; access: string };
 
-function legacyStoredAuth(registry: any, providerId: XaiToolCompatibleProviderId): LegacyStoredAuth {
+function legacyStoredAuth(
+  registry: PiModelRegistryView | undefined,
+  providerId: XaiToolCompatibleProviderId,
+): LegacyStoredAuth {
   if (typeof registry?.authStorage?.get !== "function") return { state: "unavailable" };
   try {
-    const stored = registry.authStorage.get(providerId);
+    const stored = registry.authStorage.get(providerId) as StoredCredentialView | undefined;
     if (stored === undefined) return { state: "missing" };
     return stored?.type === "oauth"
       && typeof stored.access === "string"
@@ -192,7 +214,10 @@ function legacyStoredAuth(registry: any, providerId: XaiToolCompatibleProviderId
   }
 }
 
-function hasRuntimeApiKeyOverride(registry: any, providerId: XaiToolCompatibleProviderId): boolean {
+function hasRuntimeApiKeyOverride(
+  registry: PiModelRegistryView | undefined,
+  providerId: XaiToolCompatibleProviderId,
+): boolean {
   if (typeof registry?.getProviderAuthStatus !== "function") return false;
   try {
     return registry.getProviderAuthStatus(providerId)?.source === "runtime";
@@ -202,12 +227,12 @@ function hasRuntimeApiKeyOverride(registry: any, providerId: XaiToolCompatiblePr
 }
 
 function registryModelUsesOAuth(
-  registry: any,
+  registry: PiModelRegistryView,
   providerId: XaiToolCompatibleProviderId,
-  model: any,
+  model: PiModelView,
 ): boolean {
   try {
-    if (registry.isUsingOAuth(model) !== true) return false;
+    if (registry.isUsingOAuth?.(model) !== true) return false;
     const stored = legacyStoredAuth(registry, providerId);
     if (stored.state !== "unavailable") return stored.state === "oauth";
     if (typeof registry.getProviderAuthStatus !== "function") return false;
@@ -219,9 +244,9 @@ function registryModelUsesOAuth(
 }
 
 function providerHasNonOAuthCredential(
-  registry: any,
+  registry: PiModelRegistryView,
   providerId: XaiToolCompatibleProviderId,
-  models: readonly any[],
+  models: readonly PiModelView[],
 ): boolean {
   if (hasRuntimeApiKeyOverride(registry, providerId)) return true;
   const stored = legacyStoredAuth(registry, providerId);
@@ -238,7 +263,7 @@ function providerHasNonOAuthCredential(
 }
 
 function credentialFromResolvedAuth(
-  auth: any,
+  auth: PiRequestAuth | null,
   kind: XaiCredential["kind"] = "oauth-session",
 ): XaiCredential | null {
   if (auth?.ok && typeof auth.apiKey === "string" && auth.apiKey) {
@@ -258,9 +283,9 @@ function credentialFromResolvedAuth(
  * extension request-auth shape used by credential helpers.
  */
 function requestAuthFromResolution(
-  resolution: any,
-  providerId = XAI_PROVIDER_ID,
-): { ok: true; apiKey?: string; headers?: Record<string, string> } | { ok: false; error: string } {
+  resolution: PiAuthResolution | undefined,
+  providerId: string = XAI_PROVIDER_ID,
+): PiRequestAuth {
   if (!resolution?.auth) {
     return { ok: false, error: `No API key found for "${providerId}"` };
   }
@@ -271,16 +296,19 @@ function requestAuthFromResolution(
   };
 }
 
-function resolveAuthRuntime(registry: any, modelRuntime?: any): any | undefined {
-  if (modelRuntime && typeof modelRuntime.getAuth === "function") return modelRuntime;
-  if (registry && typeof registry.getAuth === "function") return registry;
-  if (registry?.modelRuntime && typeof registry.modelRuntime.getAuth === "function") {
-    return registry.modelRuntime;
-  }
-  if (registry?.runtime && typeof registry.runtime.getAuth === "function") {
-    return registry.runtime;
-  }
-  return undefined;
+function asAuthRuntime(value: unknown): PiAuthRuntimeView | undefined {
+  return typeof (value as Partial<PiAuthRuntimeView> | undefined)?.getAuth === "function"
+    ? value as PiAuthRuntimeView
+    : undefined;
+}
+
+function resolveAuthRuntime(registry: unknown, modelRuntime?: unknown): PiAuthRuntimeView | undefined {
+  // Not part of PiModelRegistryView: Pi types these fields as private or omits them.
+  const nested = registry as { modelRuntime?: unknown; runtime?: unknown } | undefined;
+  return asAuthRuntime(modelRuntime)
+    ?? asAuthRuntime(registry)
+    ?? asAuthRuntime(nested?.modelRuntime)
+    ?? asAuthRuntime(nested?.runtime);
 }
 
 /**
@@ -293,10 +321,10 @@ function resolveAuthRuntime(registry: any, modelRuntime?: any): any | undefined 
  * the registry projections so the 0.80.1 packed boundary keeps working.
  */
 export async function resolveRegistryRequestAuth(
-  registry: any,
-  model?: any,
-  modelRuntime?: any,
-): Promise<{ ok: true; apiKey?: string; headers?: Record<string, string> } | { ok: false; error: string } | null> {
+  registry: PiModelRegistryView | undefined,
+  model?: PiModelView,
+  modelRuntime?: unknown,
+): Promise<PiRequestAuth | null> {
   const runtime = resolveAuthRuntime(registry, modelRuntime);
   if (runtime) {
     try {
@@ -328,7 +356,7 @@ export async function resolveRegistryRequestAuth(
   return null;
 }
 
-function registrySupportsRequestAuth(registry: any, modelRuntime?: any): boolean {
+function registrySupportsRequestAuth(registry: PiModelRegistryView, modelRuntime?: unknown): boolean {
   return !!resolveAuthRuntime(registry, modelRuntime)
     || typeof registry?.getApiKeyAndHeaders === "function"
     || typeof registry?.getProviderAuth === "function";
@@ -339,13 +367,13 @@ function registrySupportsRequestAuth(registry: any, modelRuntime?: any): boolean
  * every managed-credential scan needs.
  */
 function xaiRegistryProviderScan(
-  ctx: any,
-  registry: any,
+  ctx: PiCredentialContextView | undefined,
+  registry: PiModelRegistryView,
   providerId: XaiToolCompatibleProviderId,
-): { models: any[]; hasNonOAuthCredential: boolean; isActiveProvider: boolean } {
+): { models: PiModelView[]; hasNonOAuthCredential: boolean; isActiveProvider: boolean } {
   const models = xaiRegistryCandidateIds(ctx, providerId)
-    .map((modelId) => registry.find(providerId, modelId))
-    .filter(Boolean);
+    .map((modelId) => registry.find?.(providerId, modelId))
+    .filter((model): model is PiModelView => !!model);
   return {
     models,
     hasNonOAuthCredential: models.length > 0
@@ -355,7 +383,7 @@ function xaiRegistryProviderScan(
 }
 
 /** Resolve a tagged xAI credential through pi's managed model registry. */
-export async function resolvePiManagedXaiCredential(ctx: any): Promise<XaiCredential | null> {
+export async function resolvePiManagedXaiCredential(ctx: PiCredentialContextView | undefined): Promise<XaiCredential | null> {
   const registry = ctx?.modelRegistry;
   const modelRuntime = ctx?.modelRuntime;
   if (typeof registry?.find !== "function" || !registrySupportsRequestAuth(registry, modelRuntime)) {
@@ -388,7 +416,7 @@ export async function resolvePiManagedXaiCredential(ctx: any): Promise<XaiCreden
  * Resolve only a Pi-stored xAI OAuth bearer, rejecting API-key credentials and
  * runtime API-key overrides even when Pi's generic request resolver returns one.
  */
-export async function resolvePiManagedXaiOAuthCredential(ctx: any): Promise<XaiCredential | null> {
+export async function resolvePiManagedXaiOAuthCredential(ctx: PiCredentialContextView | undefined): Promise<XaiCredential | null> {
   const registry = ctx?.modelRegistry;
   const modelRuntime = ctx?.modelRuntime;
   if (
@@ -434,7 +462,7 @@ export async function resolvePiManagedXaiOAuthCredential(ctx: any): Promise<XaiC
  *
  * This uses the public registry facade available across Pi 0.80.1–0.81.1.
  */
-export function hasPiManagedXaiOAuth(ctx: any): boolean {
+export function hasPiManagedXaiOAuth(ctx: PiCredentialContextView | undefined): boolean {
   const registry = ctx?.modelRegistry;
   if (typeof registry?.find !== "function" || typeof registry?.isUsingOAuth !== "function") {
     return false;
@@ -454,7 +482,7 @@ export function hasPiManagedXaiOAuth(ctx: any): boolean {
 }
 
 /** Resolve a tagged xAI OAuth credential from pi context or reusable Grok CLI credentials. */
-export async function resolveXaiCredential(ctx: any): Promise<XaiCredential | null> {
+export async function resolveXaiCredential(ctx: PiCredentialContextView | undefined): Promise<XaiCredential | null> {
   const managedCredential = await resolvePiManagedXaiCredential(ctx);
   if (managedCredential) return managedCredential;
   if (ctx?.apiKey) {
