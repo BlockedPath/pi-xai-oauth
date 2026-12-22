@@ -50,8 +50,8 @@ All listed headers are internally owned. Caller/model headers are scrubbed case-
 | OAuth account identity | `https://cli-chat-proxy.grok.com/v1/user` | Pi-stored OAuth bearer, token-auth, client version/mode, redirect rejection, 15-second timeout, 64 KiB response bound | No `x-userid`, API-key provenance, caller endpoint, or caller/model headers |
 | OAuth subscription usage | `https://cli-chat-proxy.grok.com/v1/billing?format=credits` | Same verified OAuth bearer plus the immediately preceding bounded `/user` result as transient `x-userid`; redirect/timeout/body/JSON bounds | No cached/persisted identity, API-key provenance, caller endpoint, or other identity/affinity IDs |
 | OAuth streaming Responses | `https://cli-chat-proxy.grok.com/v1/responses` | Bearer, JSON content, `Accept: text/event-stream`, truthful identity/version/User-Agent, proxy auth, client mode, conversation/request/model/session metadata, redirect rejection | No unsupported identity IDs, generic SDK affinity IDs, or caller route |
-| OAuth direct Responses | `https://cli-chat-proxy.grok.com/v1/responses` | Same proxy metadata with `Accept: application/json` and redirect rejection, 60-minute timeout, 16 MiB response bound | No SSE accept, unsupported identity IDs, or generic SDK affinity IDs |
-| API-key direct Responses | `https://api.x.ai/v1/responses` | Bearer, JSON accept/content, truthful User-Agent, redirect rejection, 60-minute timeout, 16 MiB response bound | No CLI-proxy metadata or generic SDK affinity IDs |
+| OAuth direct Responses | `https://cli-chat-proxy.grok.com/v1/responses` | Same streaming contract with `stream: true`, collected into the final event's response; redirect rejection, 60-minute timeout, 16 MiB bound per event and on finished output, 256 MiB wire bound | No unsupported identity IDs or generic SDK affinity IDs |
+| API-key direct Responses | `https://api.x.ai/v1/responses` | Bearer, JSON content, `Accept: text/event-stream` with `stream: true`, truthful User-Agent, redirect rejection, and the same time and size bounds as OAuth direct Responses | No CLI-proxy metadata or generic SDK affinity IDs |
 | OAuth or API-key image generation | `https://api.x.ai/v1/images/generations` | Bearer, JSON accept/content, truthful User-Agent, redirect rejection, 60-minute timeout, 16 MiB response bound | No CLI-proxy metadata |
 | OAuth or API-key image editing | `https://api.x.ai/v1/images/edits` | Bearer, JSON accept/content, truthful User-Agent, bounded response, redirect rejection | No CLI-proxy metadata |
 | OAuth or API-key video create | `https://api.x.ai/v1/videos/generations` | Bearer, JSON accept/content, truthful User-Agent, 60-second timeout, bounded response, redirect rejection | No CLI-proxy metadata or retries |
@@ -68,7 +68,7 @@ All listed headers are internally owned. Caller/model headers are scrubbed case-
 - Proxy-route authentication: `X-XAI-Token-Auth: xai-grok-cli` and `x-authenticateresponse: authenticate-response`.
 - Truthful attribution/gating: `x-grok-client-identifier`, `x-grok-client-version`, and `User-Agent`.
 - Route mode: `x-grok-client-mode`, resolved as `interactive` only for a text TTY and `headless` for print/JSON/RPC/non-TTY operation.
-- Streaming only: `Accept: text/event-stream`.
+- Responses only, streaming and direct: `Accept: text/event-stream`.
 - Usage billing only: `x-userid`, accepted only from the bounded authenticated `/user` response and never from caller/model headers.
 - Affinity/routing metadata: conversation, request, model override, and session IDs on OAuth Responses only.
 - Unsupported outside the pinned billing request: agent, turn, deployment, and user IDs. Unknown caller-supplied `x-grok-*` names are rejected. Generic delegate affinity headers (`session_id`, `x-client-request-id`, and `x-session-id`) are suppressed so only the reviewed xAI conversation/request/session fields leave the process.

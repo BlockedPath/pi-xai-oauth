@@ -191,6 +191,7 @@ export function xaiOAuthFormHeaders(
 export function xaiJsonPostHeaders(
   authToken: string,
   contractHeaders: Record<string, string> = {},
+  accept: "application/json" | "text/event-stream" = "application/json",
 ): Record<string, string> {
   const approvedProxyHeaders = Object.fromEntries(
     Object.entries(contractHeaders).filter(([name]) =>
@@ -198,7 +199,7 @@ export function xaiJsonPostHeaders(
     ),
   );
   return {
-    Accept: "application/json",
+    Accept: accept,
     "Content-Type": "application/json",
     Authorization: `Bearer ${authToken}`,
     "User-Agent": XAI_USER_AGENT,
@@ -388,6 +389,13 @@ export class XaiHttpError extends Error {
         ? "proxy-version-gate"
         : "http";
   }
+}
+
+/** Convert a failure reported inside a successful stream into a non-reflective error. */
+export function xaiStreamedFailureError(detail: string, url: string): Error {
+  return new Error(
+    safeXaiTransportErrorMessage(detail, undefined, routeKindForUrl(url), true),
+  );
 }
 
 /** Convert an unsuccessful response into a bounded, non-reflective xAI error. */

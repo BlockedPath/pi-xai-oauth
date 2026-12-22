@@ -177,7 +177,7 @@ describe("Responses routing and protected metadata", () => {
         directRequest,
         modelId,
         directConversationId,
-        "application/json",
+        "text/event-stream",
       );
       expect(directRequestId).not.toBe(streamRequestId);
       expect(directRequest.body.store).toBe(false);
@@ -257,7 +257,7 @@ describe("Responses routing and protected metadata", () => {
         directRequest,
         "grok-4.5",
         directConversationId,
-        "application/json",
+        "text/event-stream",
       );
     },
   );
@@ -316,7 +316,7 @@ describe("Responses routing and protected metadata", () => {
       "Bearer api-key-token",
     );
     expect(headerValue(request.init.headers, "Accept")).toBe(
-      "application/json",
+      "text/event-stream",
     );
     expect(headerValue(request.init.headers, "User-Agent")).toBe(
       XAI_USER_AGENT,

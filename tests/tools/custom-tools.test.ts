@@ -446,6 +446,7 @@ describe("custom xAI tools", () => {
   it.each([
     ["grok-5-multi-agent-0101", "Grok 5", true],
     ["grok-5-multiagent", "Grok 5", true],
+    ["grok-5-research", "Grok 5 Multi-Agents", true],
     ["grok-5-agent", "Grok 5 Agentic", false],
     ["grok-5-multi", "Grok 5 Multimodal Agent", false],
     ["grok-5-single", "Grok 5 Non-Multi-Agent", false],
