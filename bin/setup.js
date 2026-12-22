@@ -5,7 +5,7 @@
  * --scaffold writes project guidance independently of Pi installation.
  */
 
-const { execSync } = require("child_process");
+const { execSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -50,13 +50,9 @@ function printHeader() {
   console.log(`   Optional package-owned catalog/stream remains available as ${PACKAGE_OAUTH_PROVIDER}.\n`);
 }
 
-function checkPi() {
-  try {
-    execSync("which pi", { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
+/** Whether `pi` is on PATH; Windows has `where` instead of `which`. */
+function checkPi(platform = process.platform, run = spawnSync) {
+  return run(platform === "win32" ? "where" : "which", ["pi"], { stdio: "ignore" }).status === 0;
 }
 
 function installPackage() {
@@ -164,6 +160,32 @@ function pruneDuplicatePackageEntries(packages, settingsPath = SETTINGS_PATH, pa
   return { packages: next, removed, addedNpmPackage };
 }
 
+/**
+ * Replace the settings file in one rename, so an interrupted run can never
+ * leave pi with a half-written file.
+ */
+function writeSettingsAtomically(settingsPath, settings) {
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  let target = settingsPath;
+  let mode;
+  if (fs.existsSync(settingsPath)) {
+    // Dotfile managers often symlink settings.json: replace the file, not the link.
+    target = fs.realpathSync(settingsPath);
+    // A rename would silently override a read-only file.
+    fs.accessSync(target, fs.constants.W_OK);
+    mode = fs.statSync(target).mode & 0o777;
+  }
+  const temporaryPath = `${target}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(settings, null, 2)}\n`, { flag: "wx", mode });
+    if (mode !== undefined) fs.chmodSync(temporaryPath, mode);
+    fs.renameSync(temporaryPath, target);
+  } catch (error) {
+    fs.rmSync(temporaryPath, { force: true });
+    throw error;
+  }
+}
+
 function updateSettings(settingsPath = SETTINGS_PATH) {
   console.log(color("\n⚙️  Configuring pi settings...", "cyan"));
 
@@ -250,9 +272,7 @@ function updateSettings(settingsPath = SETTINGS_PATH) {
 
   if (changed) {
     try {
-      const dir = path.dirname(settingsPath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+      writeSettingsAtomically(settingsPath, settings);
       console.log(color("   ✅ Settings updated!", "green"));
     } catch (e) {
       console.error(color(`   ❌ Could not write settings.json: ${e.message}`, "red"));
@@ -278,11 +298,13 @@ function printNextSteps(nonInteractive = false) {
     console.log("      Prefer browser (default) or device code.\n");
     console.log(`   ${color("3.", "bold")} Use package tools and subscription usage on either provider:`);
     console.log("      /xai-tools   — opt-in network tools (web/X search, images, etc.)");
-    console.log("      /xai-usage   — SuperGrok subscription usage\n");
+    console.log("      /xai-usage   — SuperGrok subscription usage");
+    console.log("      /xai-voice   — dictate prompts with Grok speech-to-text");
+    console.log("      /xai-talk    — spoken conversation with Grok\n");
     console.log(`   ${color("4.", "bold")} Check the selected provider and model with /model`);
     console.log();
   } else {
-    console.log("Package tools and /xai-usage are installed. Chat defaults to Pi's built-in xAI provider when unset.\n");
+    console.log("Package tools, /xai-usage, /xai-voice and /xai-talk are installed. Chat defaults to Pi's built-in xAI provider when unset.\n");
   }
 
   console.log("Optional tools available through /xai-tools:");
@@ -293,7 +315,10 @@ function printNextSteps(nonInteractive = false) {
   console.log("   • xai_code_execution    — Native code interpreter");
   console.log("   • xai_generate_image    — Image generation");
   console.log("   • xai_edit_image        — Bounded local PNG/JPEG image editing");
+  console.log("   • xai_image_to_video    — Animate one local image into a short video");
   console.log("   • xai_analyze_image     — Image analysis");
+  console.log("   • xai_text_to_speech    — Speech from text with a Grok voice");
+  console.log("   • xai_transcribe_audio  — Transcribe one local audio file");
   console.log("   • xai_critique          — Structured critique");
   console.log("   • xai_deep_research     — Deep research with web/X tools\n");
   console.log(`   Update later: ${color(`pi update ${NPM_SPEC}`, "yellow")}\n`);
@@ -417,4 +442,6 @@ module.exports = {
   isLocalPackageNamed,
   pruneDuplicatePackageEntries,
   updateSettings,
+  checkPi,
+  printNextSteps,
 };

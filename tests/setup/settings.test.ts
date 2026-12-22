@@ -1,14 +1,17 @@
 import { createRequire } from "node:module";
 import nodeFs from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { XAI_NETWORK_TOOL_NAMES } from "../../extensions/xai/tools/model-scope";
 import { createTempDir } from "../fixtures/temp";
 const require = createRequire(import.meta.url);
 const setup = require("../../bin/setup.js") as {
   getNpmPackageName(source: string): string | undefined;
   pruneDuplicatePackageEntries(entries: any[], settingsPath: string, packageName?: string): any;
   updateSettings(path: string): boolean;
+  checkPi(platform: string, run: (command: string, args: string[]) => { status: number | null }): boolean;
+  printNextSteps(nonInteractive?: boolean): void;
 };
 let temp: Awaited<ReturnType<typeof createTempDir>>;
 let settingsPath: string;
@@ -212,5 +215,48 @@ describe("setup settings", () => {
       throw new Error("read-only filesystem");
     });
     expect(setup.updateSettings(settingsPath)).toBe(false);
+  });
+  it("leaves the previous settings and no temporary file when the final rename fails", async () => {
+    await mkdir(join(settingsPath, ".."), { recursive: true });
+    await writeFile(settingsPath, '{"theme":"dark"}');
+    vi.spyOn(nodeFs, "renameSync").mockImplementation(() => {
+      throw new Error("rename denied");
+    });
+    expect(setup.updateSettings(settingsPath)).toBe(false);
+    expect(await readFile(settingsPath, "utf8")).toBe('{"theme":"dark"}');
+    expect(await readdir(join(settingsPath, ".."))).toEqual(["settings.json"]);
+  });
+  it("ends settings with a newline and leaves no temporary file", async () => {
+    expect(setup.updateSettings(settingsPath)).toBe(true);
+    expect(await readFile(settingsPath, "utf8")).toMatch(/\}\n$/);
+    expect(await readdir(join(settingsPath, ".."))).toEqual(["settings.json"]);
+  });
+  it.runIf(process.platform !== "win32")("writes through a symlink and keeps the file mode", async () => {
+    const dotfile = join(temp.path, "dotfiles-settings.json");
+    await writeFile(dotfile, '{"theme":"dark"}');
+    await chmod(dotfile, 0o600);
+    await mkdir(join(settingsPath, ".."), { recursive: true });
+    await symlink(dotfile, settingsPath);
+    expect(setup.updateSettings(settingsPath)).toBe(true);
+    expect((await lstat(settingsPath)).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(await readFile(dotfile, "utf8"))).toMatchObject({ theme: "dark", defaultProvider: "xai" });
+    expect((await stat(dotfile)).mode & 0o777).toBe(0o600);
+  });
+  it("looks pi up with the platform's own command", () => {
+    const run = vi.fn((command: string) => ({ status: command === "where" ? 0 : 1 }));
+    expect(setup.checkPi("win32", run)).toBe(true);
+    expect(setup.checkPi("linux", run)).toBe(false);
+    expect(run.mock.calls.map(([command]) => command)).toEqual(["where", "which"]);
+  });
+  it("lists every opt-in tool and command in the next steps", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    setup.printNextSteps();
+    const text = log.mock.calls.flat().join("\n");
+    for (const name of XAI_NETWORK_TOOL_NAMES) {
+      expect(text).toContain(name === "xai_grok_web_search" ? "web_search" : name);
+    }
+    for (const command of ["/xai-tools", "/xai-usage", "/xai-voice", "/xai-talk"]) {
+      expect(text).toContain(command);
+    }
   });
 });

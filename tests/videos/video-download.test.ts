@@ -183,6 +183,8 @@ describe("video download safety", () => {
     expect(dualStackRequest).toHaveBeenCalled();
     const pinned = dualStackRequest.mock.calls[0][0];
     expect(pinned.lookup).toEqual(expect.any(Function));
+    // A pooled socket would skip the pinned lookup and the address check.
+    expect(pinned.agent).toBe(false);
     await new Promise<void>((resolve, reject) => {
       pinned.lookup("cdn.example.test", {}, (err: Error | null, address: string, family: number) => {
         try {
@@ -228,6 +230,17 @@ describe("video download safety", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("does not look up DNS when the caller already cancelled", async () => {
+    const lookup = vi.fn();
+    const request = vi.fn();
+    await expect(downloadXaiVideo(
+      { ...downloadBase, signal: AbortSignal.abort() },
+      { lookup: lookup as any, request: request as any },
+    )).rejects.toThrow(/cancelled/);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("rejects credentialed, hashed, IP, non-443, and oversized download URLs before DNS", async () => {
     const lookup = vi.fn();
     const request = vi.fn();
@@ -237,6 +250,8 @@ describe("video download safety", () => {
     await expect(downloadXaiVideo({ ...downloadBase, url: "https://cdn.example.test/video.mp4#frag" }, deps))
       .rejects.toThrow(/failed safely/);
     await expect(downloadXaiVideo({ ...downloadBase, url: "https://93.184.216.34/video.mp4" }, deps))
+      .rejects.toThrow(/failed safely/);
+    await expect(downloadXaiVideo({ ...downloadBase, url: "https://[::1]/video.mp4" }, deps))
       .rejects.toThrow(/failed safely/);
     await expect(downloadXaiVideo({ ...downloadBase, url: "https://cdn.example.test:444/video.mp4" }, deps))
       .rejects.toThrow(/failed safely/);

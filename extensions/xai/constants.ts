@@ -57,6 +57,14 @@ export const XAI_MODEL_CATALOG_MAX_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 export const XAI_MODEL_CATALOG_TIMEOUT_MS = 5 * 1000;
 export const XAI_MODEL_CATALOG_MAX_BYTES = 1024 * 1024;
 
+/**
+ * Whole-request deadline for non-streaming JSON calls. Multi-agent and deep
+ * research calls answer only once finished, so this bounds a stalled peer
+ * rather than expressing an expected duration.
+ */
+export const XAI_JSON_REQUEST_TIMEOUT_MS = 15 * 60 * 1000;
+export const XAI_JSON_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+
 export const XAI_USAGE_TIMEOUT_MS = 15 * 1000;
 export const XAI_USAGE_MAX_RESPONSE_BYTES = 64 * 1024;
 export const XAI_USAGE_MAX_JSON_DEPTH = 12;

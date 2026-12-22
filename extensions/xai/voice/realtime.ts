@@ -1,6 +1,12 @@
 import { resolveXaiRoute, type XaiCredential } from "../routing";
 import { xaiLiveSpeechHeaders } from "../wire";
-import { XaiVoiceOperationError } from "./common";
+import {
+  defaultSocketFactory,
+  XaiVoiceOperationError,
+  type XaiLiveSocket,
+  type XaiLiveSocketFactory,
+  type XaiVoiceErrorCode,
+} from "./common";
 import {
   XAI_TALK_CONNECT_TIMEOUT_MS,
   XAI_TALK_INPUT_TRANSCRIPTION_MODEL,
@@ -15,7 +21,6 @@ import {
   XAI_TALK_VAD_THRESHOLD,
   type XaiTtsVoice,
 } from "./constants";
-import type { XaiLiveSocket, XaiLiveSocketFactory } from "./live";
 
 const CONTROL_PATTERN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -114,12 +119,6 @@ function decodeAudio(value: unknown): Buffer | undefined {
   return audio.length > 0 && audio.length <= XAI_TALK_MAX_AUDIO_DELTA_BYTES ? audio : undefined;
 }
 
-function defaultSocketFactory(): XaiLiveSocketFactory | undefined {
-  const WebSocketImpl = (globalThis as any).WebSocket;
-  if (typeof WebSocketImpl !== "function") return undefined;
-  return (url, options) => new WebSocketImpl(url, options) as XaiLiveSocket;
-}
-
 /**
  * Open a Grok realtime voice conversation on the pinned
  * `wss://api.x.ai/v1/realtime` route with the OAuth (or API-key) bearer on
@@ -159,6 +158,13 @@ export async function connectXaiRealtime(
   let speechSequence = 0;
   let carry: Uint8Array | undefined;
   let settleReady: ((error?: XaiVoiceOperationError) => void) | undefined;
+  let connectError: XaiVoiceOperationError | undefined;
+
+  // Kept as well as delivered: a socket may fail before the connect promise exists.
+  const failConnect = (error: XaiVoiceOperationError) => {
+    connectError ??= error;
+    settleReady?.(connectError);
+  };
 
   const send = (event: unknown) => {
     if (closed) return;
@@ -177,7 +183,9 @@ export async function connectXaiRealtime(
       // Teardown is best-effort.
     }
   };
-  const end = (reason: string | undefined) => {
+  const end = (reason: string | undefined, code: XaiVoiceErrorCode = "network_failure") => {
+    // Reject before closing, so a synchronous close event cannot mask the reason.
+    if (!ready) failConnect(new XaiVoiceOperationError(reason ?? "Grok voice chat could not connect.", code));
     closeSocket();
     if (ended || !ready) return;
     ended = true;
@@ -193,23 +201,25 @@ export async function connectXaiRealtime(
     const data = event?.data;
     if (typeof data !== "string") return;
     if (Buffer.byteLength(data, "utf8") > XAI_TALK_MAX_MESSAGE_BYTES) {
-      end("Grok voice chat received an oversized message.");
+      end("Grok voice chat received an oversized message.", "invalid_response");
       return;
     }
     let message: any;
     try {
       message = JSON.parse(data);
     } catch {
-      end("Grok voice chat received an invalid message.");
+      end("Grok voice chat received an invalid message.", "invalid_response");
       return;
     }
     const type = typeof message?.type === "string" ? message.type : "";
     if (!ready) {
+      // Frames can still arrive after a failed or cancelled handshake closed the socket.
+      if (closed) return;
       if (type === "session.updated") {
         ready = true;
         settleReady?.();
       } else if (type === "error") {
-        settleReady?.(new XaiVoiceOperationError(
+        failConnect(new XaiVoiceOperationError(
           "xAI refused the Grok voice chat session. Check that this account includes Grok voice.",
           "http_failure",
         ));
@@ -290,12 +300,11 @@ export async function connectXaiRealtime(
     }
   });
   socket.addEventListener("error", () => {
-    settleReady?.(new XaiVoiceOperationError("Grok voice chat could not connect.", "network_failure"));
+    if (!ready) failConnect(new XaiVoiceOperationError("Grok voice chat could not connect.", "network_failure"));
     end("The Grok voice chat connection failed.");
   });
   socket.addEventListener("close", () => {
     closed = true;
-    settleReady?.(new XaiVoiceOperationError("Grok voice chat could not connect.", "network_failure"));
     end(undefined);
   });
 
@@ -318,6 +327,8 @@ export async function connectXaiRealtime(
     }
     settleReady = settle;
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    if (connectError) settle(connectError);
+    else if (ready) settle();
   });
 
   return {

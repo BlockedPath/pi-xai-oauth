@@ -1,3 +1,10 @@
+# December audit issues — 2026-12-22
+
+- On `fix/december-audit-issues` (from `9951191`): #299, #300 and #302–#307 are fixed with regression tests, 29 of which fail on the old source. #301 was already fixed by #314.
+- #298: agents may not edit `publish.yml`, so the maintainer applied the patch that pins its actions and drops checkout credentials. It first runs at the next release. The matching `ci.yml` version comments were wrong and are corrected.
+- The redirect guard cannot detect whether another extension's `fetch` wrapper still calls it, so a new stream always puts a guard on the outside and removes it afterwards.
+- `scripts/check.sh`, `compatibility:check` and the packed boundaries at Pi 0.80.1 and 1.10.0 passed. Login, voice, image and video changes were tested against fixtures only.
+
 # Long-running session setup — 2026-12-21
 
 - On `chore/long-session-setup`: `publish.yml` waits for the `release` environment, `scripts/check.sh` collects the PR checks, and a cloud-only Stop hook, a `verify` skill and `REVIEW.md` are tracked in the repo.

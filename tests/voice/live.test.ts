@@ -6,8 +6,9 @@ import {
   connectXaiLiveTranscription,
   mergeXaiLiveTranscript,
   xaiLiveTranscriptionUrl,
-  type XaiLiveSocketFactory,
 } from "../../extensions/xai/voice/live";
+import type { XaiLiveSocketFactory } from "../../extensions/xai/voice/common";
+import { XAI_LIVE_STT_MAX_MESSAGE_BYTES } from "../../extensions/xai/voice/constants";
 import { speechPcm } from "../fixtures/audio";
 
 const credential = { kind: "oauth-session" as const, token: "oauth-token" };
@@ -110,6 +111,8 @@ describe("xAI live speech to text", () => {
   it.each([
     ["an error event", (socket: FakeSocket) => socket.emit("error"), "network_failure", [1000]],
     ["a close before ready", (socket: FakeSocket) => socket.emit("close"), "network_failure", []],
+    ["an oversized frame", (socket: FakeSocket) => socket.message("x".repeat(XAI_LIVE_STT_MAX_MESSAGE_BYTES + 1)), "invalid_response", [1000]],
+    ["a malformed frame", (socket: FakeSocket) => socket.message("{secret"), "invalid_response", [1000]],
     ["a server error message", (socket: FakeSocket) => socket.message({ type: "error", message: "secret detail" }), "http_failure", [1000]],
   ])("rejects %s before transcript.created", async (_name, trigger, code, closes) => {
     const { pending, socket } = open();
@@ -119,6 +122,23 @@ describe("xAI live speech to text", () => {
     expect(error.message).not.toMatch(/secret/);
     // An already-closed socket is not closed again.
     expect(socket().closes).toEqual(closes);
+  });
+
+  it("settles when the socket becomes ready or fails before the connect promise exists", async () => {
+    const connect = (early: string) => connectXaiLiveTranscription({ credential, language: "en" }, {
+      createSocket: (url, init) => {
+        const socket = new FakeSocket(url, init);
+        const listen = socket.addEventListener.bind(socket);
+        socket.addEventListener = (type, listener) => {
+          listen(type, listener);
+          if (type === "close") socket.message(early);
+        };
+        return socket as any;
+      },
+      connectTimeoutMs: 1_000,
+    });
+    await expect(connect(JSON.stringify({ type: "transcript.created" }))).resolves.toBeDefined();
+    await expect(connect("{")).rejects.toMatchObject({ code: "invalid_response" });
   });
 
   it("times out, honors cancellation, and requires a WebSocket client", async () => {

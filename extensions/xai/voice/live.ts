@@ -1,6 +1,11 @@
 import { resolveXaiRoute, type XaiCredential } from "../routing";
 import { xaiLiveSpeechHeaders } from "../wire";
-import { XaiVoiceOperationError } from "./common";
+import {
+  defaultSocketFactory,
+  XaiVoiceOperationError,
+  type XaiLiveSocket,
+  type XaiLiveSocketFactory,
+} from "./common";
 import {
   XAI_DICTATION_SAMPLE_RATE,
   XAI_LIVE_STT_CONNECT_TIMEOUT_MS,
@@ -14,21 +19,6 @@ import {
 
 // Strip C0/C1 controls so live text can never carry terminal escape sequences.
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
-
-/** Minimal WebSocket surface used here; Node's undici and Bun both accept handshake headers. */
-export interface XaiLiveSocket {
-  readonly readyState: number;
-  readonly bufferedAmount: number;
-  binaryType: string;
-  send(data: string | Uint8Array): void;
-  close(code?: number): void;
-  addEventListener(type: string, listener: (event: any) => void): void;
-}
-
-export type XaiLiveSocketFactory = (
-  url: string,
-  options: { headers: Record<string, string> },
-) => XaiLiveSocket;
 
 export interface LiveTranscriptionDependencies {
   createSocket?: XaiLiveSocketFactory;
@@ -49,12 +39,6 @@ export interface XaiLiveTranscription {
   finish(signal?: AbortSignal): Promise<string>;
   /** Close the stream without waiting for a transcript. */
   close(): void;
-}
-
-function defaultSocketFactory(): XaiLiveSocketFactory | undefined {
-  const WebSocketImpl = (globalThis as any).WebSocket;
-  if (typeof WebSocketImpl !== "function") return undefined;
-  return (url, options) => new WebSocketImpl(url, options) as XaiLiveSocket;
 }
 
 function clean(text: unknown): string {
@@ -138,10 +122,20 @@ export async function connectXaiLiveTranscription(options: {
   let carry: Uint8Array | undefined;
   let settleReady: ((error?: XaiVoiceOperationError) => void) | undefined;
   let settleFinish: (() => void) | undefined;
+  let connectError: XaiVoiceOperationError | undefined;
 
   const transcriptLength = () => finals.reduce((total, text) => total + text.length + 1, 0) + locked.length + interim.length;
-  const fail = (reason: string) => {
+  const fail = (
+    reason: string,
+    connectFailure = new XaiVoiceOperationError(reason, "invalid_response"),
+  ) => {
     failure ??= reason;
+    if (!ready) {
+      // Kept as well as delivered: a socket may fail before the connect promise
+      // exists. Reject before closing, so a synchronous close cannot mask it.
+      connectError ??= connectFailure;
+      settleReady?.(connectError);
+    }
     closeSocket();
     settleFinish?.();
   };
@@ -195,21 +189,28 @@ export async function connectXaiLiveTranscription(options: {
         return;
       case "error":
         // xAI's error text is not reflected; the clip can still be uploaded.
-        fail("xAI live transcription reported an error.");
-        settleReady?.(new XaiVoiceOperationError("xAI live transcription reported an error.", "http_failure"));
+        fail(
+          "xAI live transcription reported an error.",
+          new XaiVoiceOperationError("xAI live transcription reported an error.", "http_failure"),
+        );
         return;
       default:
         return;
     }
   });
   socket.addEventListener("error", () => {
-    fail("The xAI live transcription connection failed.");
-    settleReady?.(new XaiVoiceOperationError("xAI live transcription could not connect.", "network_failure"));
+    fail(
+      "The xAI live transcription connection failed.",
+      new XaiVoiceOperationError("xAI live transcription could not connect.", "network_failure"),
+    );
   });
   socket.addEventListener("close", () => {
     closed = true;
     if (!finishing && doneText === undefined) failure ??= "The xAI live transcription connection closed.";
-    settleReady?.(new XaiVoiceOperationError("xAI live transcription could not connect.", "network_failure"));
+    if (!ready) {
+      connectError ??= new XaiVoiceOperationError("xAI live transcription could not connect.", "network_failure");
+      settleReady?.(connectError);
+    }
     settleFinish?.();
   });
 
@@ -232,7 +233,8 @@ export async function connectXaiLiveTranscription(options: {
     }
     settleReady = settle;
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    if (ready) settle();
+    if (connectError) settle(connectError);
+    else if (ready) settle();
   });
 
   return {
