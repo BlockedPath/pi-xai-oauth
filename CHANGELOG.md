@@ -6,6 +6,21 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 
 ## Unreleased
 
+### Fixed
+
+- xAI JSON requests and authenticated catalog reads are now bounded through the whole body read. Tool requests time out after 60 minutes, stop at 32 MiB, and honor cancellation while reading; the 5-second catalog timeout now covers a stalled body. A malformed successful response gives a fixed error instead of quoting upstream text. (#299)
+- Video downloads never reuse a pooled connection, so the public-IP pin applies to every request. An already cancelled download stops before DNS, and bracketed IPv6 addresses are rejected up front. (#300)
+- Grok-native `search_replace` no longer hangs if its target is swapped for a FIFO. `grep` applies its per-file and total byte caps to the bytes it reads, so a growing file cannot exceed them, and `head_limit: 0` returns without scanning. (#302)
+- Voice chat and live dictation fail at once with the actual reason when an oversized or malformed message arrives before the session is ready, instead of waiting for the connection to close or time out. (#303)
+- Setup finds `pi` on Windows and writes `settings.json` atomically, keeping its symlink and file mode. Its closing help now lists the video, speech, and transcription tools plus `/xai-voice` and `/xai-talk`. (#304)
+- xAI stream redirect protection no longer stacks another `fetch` wrapper on every stream when a different extension also wraps `fetch`. (#305)
+- `xai_generate_image` shows only valid HTTPS URLs without embedded credentials, whitespace, or control characters. Rejected values are counted but never shown; valid signed URLs are unchanged. (#306)
+- `xai_multi_agent` no longer fails on `xai-auth` accounts without `grok-4.20-multi-agent-0309` when their catalog has another model labelled multi-agent. If it has none, the tool sends no research request and suggests `xai_deep_research` or `web_search` when the selected model can run them. Result details now include the model used, and report `agents_used` only when the model accepts the effort that sets it. (#306)
+
+### Changed
+
+- Internal cleanup with no behavior change: one shared voice WebSocket factory, consistent indentation in the `/xai-tools` code, and narrower types for Pi's context, model registry, and auth across the supported Pi range. (#307)
+
 ## 1.7.6 - 2026-12-21
 
 ### Changed

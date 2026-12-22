@@ -104,6 +104,7 @@ export async function fetchXaiModelCatalog(
     try {
       const body = await readBoundedResponseText(response, {
         maxBytes: XAI_MODEL_CATALOG_MAX_BYTES,
+        signal: abort.signal,
         overflowError: () => new XaiCatalogValidationError(),
       });
       if (options.signal?.aborted) return { kind: "cancelled" };
@@ -111,7 +112,8 @@ export async function fetchXaiModelCatalog(
       if (options.signal?.aborted) return { kind: "cancelled" };
       return { kind: "success", models };
     } catch {
-      return { kind: options.signal?.aborted ? "cancelled" : "invalid-success" };
+      if (options.signal?.aborted) return { kind: "cancelled" };
+      return { kind: abort.timedOut() ? "transient" : "invalid-success" };
     }
   } finally {
     abort.dispose();

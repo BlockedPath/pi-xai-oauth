@@ -291,205 +291,205 @@ async function showXaiToolPicker(
 
 /** Shared /xai-tools argument handler (slash command + menu bridge). */
 async function handleXaiToolsArgs(
-	pi: ExtensionAPI,
-	visionRouting: XaiVisionRoutingController | undefined,
-	args: string,
-	ctx: ExtensionCommandContext,
+  pi: ExtensionAPI,
+  visionRouting: XaiVisionRoutingController | undefined,
+  args: string,
+  ctx: ExtensionCommandContext,
 ): Promise<XaiToolsCommandResult> {
-	const [action, rawToolName, ...extra] = args.trim().split(/\s+/).filter(Boolean);
-	const model = activeXaiModel(ctx);
+  const [action, rawToolName, ...extra] = args.trim().split(/\s+/).filter(Boolean);
+  const model = activeXaiModel(ctx);
 
-	if (!action) {
-		if (!model) {
-			const error = "Select an xAI/Grok model before opening /xai-tools.";
-			ctx.ui.notify(error, "error");
-			return { ok: false, error };
-		}
-		return showXaiToolPicker(pi, ctx, model);
-	}
+  if (!action) {
+    if (!model) {
+      const error = "Select an xAI/Grok model before opening /xai-tools.";
+      ctx.ui.notify(error, "error");
+      return { ok: false, error };
+    }
+    return showXaiToolPicker(pi, ctx, model);
+  }
 
-	if (action.toLowerCase() === "status" && !rawToolName) {
-		ctx.ui.notify(
-			`xAI API tools${model ? ` for ${model.id}` : " (no active xAI model)"}: ${activeToolStatus(pi, visionRouting, model)}`,
-			"info",
-		);
-		return { ok: true };
-	}
+  if (action.toLowerCase() === "status" && !rawToolName) {
+    ctx.ui.notify(
+      `xAI API tools${model ? ` for ${model.id}` : " (no active xAI model)"}: ${activeToolStatus(pi, visionRouting, model)}`,
+      "info",
+    );
+    return { ok: true };
+  }
 
-	const normalizedAction = action.toLowerCase();
-	const requestedName = rawToolName?.toLowerCase();
-	if (
-		requestedName === XAI_VISION_ROUTING_NAME &&
-		(normalizedAction === "enable" || normalizedAction === "disable") &&
-		extra.length === 0
-	) {
-		return handleVisionRoutingUpdate(visionRouting, normalizedAction, model, ctx);
-	}
+  const normalizedAction = action.toLowerCase();
+  const requestedName = rawToolName?.toLowerCase();
+  if (
+    requestedName === XAI_VISION_ROUTING_NAME &&
+    (normalizedAction === "enable" || normalizedAction === "disable") &&
+    extra.length === 0
+  ) {
+    return handleVisionRoutingUpdate(visionRouting, normalizedAction, model, ctx);
+  }
 
-	const toolName = commandToolName(rawToolName);
-	if (
-		(normalizedAction !== "enable" && normalizedAction !== "disable") ||
-		!toolName ||
-		extra.length > 0
-	) {
-		ctx.ui.notify(XAI_TOOLS_USAGE, "error");
-		return { ok: false, error: XAI_TOOLS_USAGE };
-	}
+  const toolName = commandToolName(rawToolName);
+  if (
+    (normalizedAction !== "enable" && normalizedAction !== "disable") ||
+    !toolName ||
+    extra.length > 0
+  ) {
+    ctx.ui.notify(XAI_TOOLS_USAGE, "error");
+    return { ok: false, error: XAI_TOOLS_USAGE };
+  }
 
-	const result = setXaiNetworkToolActive(
-		pi,
-		model,
-		toolName,
-		normalizedAction === "enable",
-	);
-	if (result.ok) {
-		notifyUpdate(ctx, toolName, result.active);
-		return { ok: true };
-	}
-	const error = result.error ?? "The xAI tool request failed.";
-	notifyUpdate(ctx, toolName, result.active, error);
-	return { ok: false, error };
+  const result = setXaiNetworkToolActive(
+    pi,
+    model,
+    toolName,
+    normalizedAction === "enable",
+  );
+  if (result.ok) {
+    notifyUpdate(ctx, toolName, result.active);
+    return { ok: true };
+  }
+  const error = result.error ?? "The xAI tool request failed.";
+  notifyUpdate(ctx, toolName, result.active, error);
+  return { ok: false, error };
 }
 
 /** Register the package-owned command for explicitly managing network-backed xAI tools. */
 export function registerXaiToolsCommand(
-	pi: ExtensionAPI,
-	visionRouting?: XaiVisionRoutingController,
+  pi: ExtensionAPI,
+  visionRouting?: XaiVisionRoutingController,
 ) {
-	pi.registerCommand("xai-tools", {
-		description: "Enable or disable network-backed xAI tools for this session",
-		handler: async (args, ctx) => {
-			await handleXaiToolsArgs(pi, visionRouting, args, ctx);
-		},
-	});
+  pi.registerCommand("xai-tools", {
+    description: "Enable or disable network-backed xAI tools for this session",
+    handler: async (args, ctx) => {
+      await handleXaiToolsArgs(pi, visionRouting, args, ctx);
+    },
+  });
 
-	// Bridge for pi-clickable-menu (and peers): emit on XAI_TOOLS_MENU_CHANNEL.
-	// Guard: unit fixtures / older Pi builds may omit events.on.
-	const on =
-		pi.events && typeof pi.events.on === "function"
-			? pi.events.on.bind(pi.events)
-			: null;
-	xaiToolsMenuUnsubscribeByApi.get(pi)?.();
-	xaiToolsMenuUnsubscribeByApi.delete(pi);
-	if (!on) return;
+  // Bridge for pi-clickable-menu (and peers): emit on XAI_TOOLS_MENU_CHANNEL.
+  // Guard: unit fixtures / older Pi builds may omit events.on.
+  const on =
+    pi.events && typeof pi.events.on === "function"
+      ? pi.events.on.bind(pi.events)
+      : null;
+  xaiToolsMenuUnsubscribeByApi.get(pi)?.();
+  xaiToolsMenuUnsubscribeByApi.delete(pi);
+  if (!on) return;
 
-	const unsubscribe = on(XAI_TOOLS_MENU_CHANNEL, async (raw) => {
-		let source: Record<string, unknown> | undefined;
-		let done: XaiToolsMenuDone | undefined;
-		try {
-			if (raw !== null && (typeof raw === "object" || typeof raw === "function")) {
-				source = raw as Record<string, unknown>;
-				const candidate = source.done;
-				if (typeof candidate === "function") done = candidate as XaiToolsMenuDone;
-			}
-		} catch {
-			// A throwing done accessor cannot provide a callable reply path.
-			return;
-		}
+  const unsubscribe = on(XAI_TOOLS_MENU_CHANNEL, async (raw) => {
+    let source: Record<string, unknown> | undefined;
+    let done: XaiToolsMenuDone | undefined;
+    try {
+      if (raw !== null && (typeof raw === "object" || typeof raw === "function")) {
+        source = raw as Record<string, unknown>;
+        const candidate = source.done;
+        if (typeof candidate === "function") done = candidate as XaiToolsMenuDone;
+      }
+    } catch {
+      // A throwing done accessor cannot provide a callable reply path.
+      return;
+    }
 
-		// A response is impossible without a callable callback. Never dispatch an
-		// unacknowledgeable request or throw back through the shared event bus.
-		if (!done) return;
+    // A response is impossible without a callable callback. Never dispatch an
+    // unacknowledgeable request or throw back through the shared event bus.
+    if (!done) return;
 
-		let replied = false;
-		const reply = (result: XaiToolsCommandResult) => {
-			if (replied) return;
-			replied = true;
-			try {
-				done(result);
-			} catch {
-				// Ignore host callback failures after the listener has completed its reply.
-			}
-		};
+    let replied = false;
+    const reply = (result: XaiToolsCommandResult) => {
+      if (replied) return;
+      replied = true;
+      try {
+        done(result);
+      } catch {
+        // Ignore host callback failures after the listener has completed its reply.
+      }
+    };
 
-		try {
-			if (!source || Array.isArray(raw) || typeof raw !== "object") {
-				reply({ ok: false, error: "xAI tools bridge request must be an object." });
-				return;
-			}
+    try {
+      if (!source || Array.isArray(raw) || typeof raw !== "object") {
+        reply({ ok: false, error: "xAI tools bridge request must be an object." });
+        return;
+      }
 
-			const rawAction = source.action;
-			if (rawAction !== undefined && typeof rawAction !== "string") {
-				reply({ ok: false, error: "xAI tools bridge action must be a string." });
-				return;
-			}
-			const action = (rawAction ?? "open").trim().toLowerCase();
+      const rawAction = source.action;
+      if (rawAction !== undefined && typeof rawAction !== "string") {
+        reply({ ok: false, error: "xAI tools bridge action must be a string." });
+        return;
+      }
+      const action = (rawAction ?? "open").trim().toLowerCase();
 
-			const rawTool = source.tool;
-			if (rawTool !== undefined && typeof rawTool !== "string") {
-				reply({ ok: false, error: "xAI tools bridge tool must be a string." });
-				return;
-			}
+      const rawTool = source.tool;
+      if (rawTool !== undefined && typeof rawTool !== "string") {
+        reply({ ok: false, error: "xAI tools bridge tool must be a string." });
+        return;
+      }
 
-			const rawCtx = source.ctx;
-			if (!rawCtx || typeof rawCtx !== "object") {
-				reply({ ok: false, error: "xAI tools bridge requires a command UI context." });
-				return;
-			}
-			const ctx = rawCtx as ExtensionCommandContext;
-			if (!ctx.ui || typeof ctx.ui.notify !== "function") {
-				reply({ ok: false, error: "xAI tools bridge requires a command UI context." });
-				return;
-			}
+      const rawCtx = source.ctx;
+      if (!rawCtx || typeof rawCtx !== "object") {
+        reply({ ok: false, error: "xAI tools bridge requires a command UI context." });
+        return;
+      }
+      const ctx = rawCtx as ExtensionCommandContext;
+      if (!ctx.ui || typeof ctx.ui.notify !== "function") {
+        reply({ ok: false, error: "xAI tools bridge requires a command UI context." });
+        return;
+      }
 
-			if (action === "open") {
-				// Menu hosts (pi-clickable-menu) treat a missing done within ~4s as
-				// bridge failure. Acknowledge once the interactive picker is accepted
-				// for launch — do not wait for the user to close it.
-				const model = activeXaiModel(ctx);
-				if (!model) {
-					const error = "Select an xAI/Grok model before opening /xai-tools.";
-					ctx.ui.notify(error, "error");
-					reply({ ok: false, error });
-					return;
-				}
-				if (!ctx.hasUI) {
-					ctx.ui.notify(
-						`${XAI_TOOLS_USAGE} Interactive selection requires TUI or RPC mode.`,
-						"error",
-					);
-					reply({ ok: false, error: "Interactive selection requires TUI or RPC mode." });
-					return;
-				}
-				const picker = ctx.mode === "tui" ? ctx.ui.custom : ctx.ui.select;
-				if (typeof picker !== "function") {
-					reply({ ok: false, error: "xAI tools bridge requires an interactive picker UI." });
-					return;
-				}
-				reply({ ok: true });
-				try {
-					await showXaiToolPicker(pi, ctx, model);
-				} catch {
-					// done already acknowledged launch; surface a bounded UI-only error.
-					try {
-						ctx.ui.notify("xAI tools picker failed.", "error");
-					} catch {
-						// Ignore notify failures after acknowledgement.
-					}
-				}
-				return;
-			}
-			if (action === "status") {
-				const result = await handleXaiToolsArgs(pi, visionRouting, "status", ctx);
-				reply(result);
-				return;
-			}
-			if (action === "enable" || action === "disable") {
-				const tool = rawTool?.trim() ?? "";
-				if (!tool) {
-					reply({ ok: false, error: "xAI tools bridge enable/disable requires tool." });
-					return;
-				}
-				const result = await handleXaiToolsArgs(pi, visionRouting, `${action} ${tool}`, ctx);
-				reply(result);
-				return;
-			}
-			reply({ ok: false, error: "Unknown xAI tools bridge action." });
-		} catch {
-			reply({ ok: false, error: "xAI tools bridge request failed." });
-		}
-	});
-	if (typeof unsubscribe === "function") {
-		xaiToolsMenuUnsubscribeByApi.set(pi, unsubscribe);
-	}
+      if (action === "open") {
+        // Menu hosts (pi-clickable-menu) treat a missing done within ~4s as
+        // bridge failure. Acknowledge once the interactive picker is accepted
+        // for launch — do not wait for the user to close it.
+        const model = activeXaiModel(ctx);
+        if (!model) {
+          const error = "Select an xAI/Grok model before opening /xai-tools.";
+          ctx.ui.notify(error, "error");
+          reply({ ok: false, error });
+          return;
+        }
+        if (!ctx.hasUI) {
+          ctx.ui.notify(
+            `${XAI_TOOLS_USAGE} Interactive selection requires TUI or RPC mode.`,
+            "error",
+          );
+          reply({ ok: false, error: "Interactive selection requires TUI or RPC mode." });
+          return;
+        }
+        const picker = ctx.mode === "tui" ? ctx.ui.custom : ctx.ui.select;
+        if (typeof picker !== "function") {
+          reply({ ok: false, error: "xAI tools bridge requires an interactive picker UI." });
+          return;
+        }
+        reply({ ok: true });
+        try {
+          await showXaiToolPicker(pi, ctx, model);
+        } catch {
+          // done already acknowledged launch; surface a bounded UI-only error.
+          try {
+            ctx.ui.notify("xAI tools picker failed.", "error");
+          } catch {
+            // Ignore notify failures after acknowledgement.
+          }
+        }
+        return;
+      }
+      if (action === "status") {
+        const result = await handleXaiToolsArgs(pi, visionRouting, "status", ctx);
+        reply(result);
+        return;
+      }
+      if (action === "enable" || action === "disable") {
+        const tool = rawTool?.trim() ?? "";
+        if (!tool) {
+          reply({ ok: false, error: "xAI tools bridge enable/disable requires tool." });
+          return;
+        }
+        const result = await handleXaiToolsArgs(pi, visionRouting, `${action} ${tool}`, ctx);
+        reply(result);
+        return;
+      }
+      reply({ ok: false, error: "Unknown xAI tools bridge action." });
+    } catch {
+      reply({ ok: false, error: "xAI tools bridge request failed." });
+    }
+  });
+  if (typeof unsubscribe === "function") {
+    xaiToolsMenuUnsubscribeByApi.set(pi, unsubscribe);
+  }
 }

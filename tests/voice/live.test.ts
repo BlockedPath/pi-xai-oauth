@@ -59,10 +59,17 @@ function open(options: {
   connectTimeoutMs?: number;
   finishTimeoutMs?: number;
   maxBufferedBytes?: number;
+  beforeSettle?: (socket: FakeSocket) => void;
 } = {}) {
   let socket!: FakeSocket;
   const factory: XaiLiveSocketFactory = (url, init) => {
     socket = new FakeSocket(url, init);
+    const listen = socket.addEventListener.bind(socket);
+    socket.addEventListener = (type, listener) => {
+      listen(type, listener);
+      // "close" is registered last, just before the connect promise is created.
+      if (type === "close") options.beforeSettle?.(socket);
+    };
     return socket as any;
   };
   const pending = connectXaiLiveTranscription(
@@ -119,6 +126,60 @@ describe("xAI live speech to text", () => {
     expect(error.message).not.toMatch(/secret/);
     // An already-closed socket is not closed again.
     expect(socket().closes).toEqual(closes);
+  });
+
+  it.each([
+    ["an oversized frame", (socket: FakeSocket) => socket.message("secret".repeat(20_000)), "xAI live transcription sent an oversized message."],
+    ["a malformed frame", (socket: FakeSocket) => socket.message("{secret"), "xAI live transcription sent an invalid message."],
+  ])("rejects at once on %s before transcript.created and stays settled", async (_name, trigger, message) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const added = vi.spyOn(controller.signal, "addEventListener");
+    const removed = vi.spyOn(controller.signal, "removeEventListener");
+    const { pending, socket } = open({ signal: controller.signal });
+    const caught = pending.catch((error) => error);
+    trigger(socket());
+    // Fake time never advances, so only the frame itself can reject this.
+    await expect(caught).resolves.toMatchObject({ name: "XaiVoiceOperationError", message, code: "invalid_response" });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed).toHaveBeenCalledTimes(1);
+
+    socket().message({ type: "transcript.created" });
+    socket().message("{");
+    socket().emit("error");
+    socket().emit("close");
+    controller.abort();
+    expect(socket().closes).toEqual([1000]);
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["error", (socket: FakeSocket) => socket.emit("error"), "xAI live transcription could not connect.", "network_failure", [1000]],
+    ["close", (socket: FakeSocket) => socket.emit("close"), "xAI live transcription could not connect.", "network_failure", []],
+    ["server error", (socket: FakeSocket) => socket.message({ type: "error" }), "xAI live transcription reported an error.", "http_failure", [1000]],
+    ["malformed frame, then error, close and ready", (socket: FakeSocket) => {
+      socket.message("{");
+      socket.emit("error");
+      socket.emit("close");
+      socket.message({ type: "transcript.created" });
+    }, "xAI live transcription sent an invalid message.", "invalid_response", [1000]],
+  ])("rejects with the first failure on a synchronous %s", async (_name, beforeSettle, message, code, closes) => {
+    vi.useFakeTimers();
+    const { pending, socket } = open({ beforeSettle });
+    await expect(pending).rejects.toMatchObject({ message, code });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(socket().closes).toEqual(closes);
+  });
+
+  it("resolves when transcript.created arrives synchronously", async () => {
+    vi.useFakeTimers();
+    const { pending, socket } = open({ beforeSettle: (value) => value.message({ type: "transcript.created" }) });
+    const live = await pending;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(live.failure()).toBeUndefined();
+    socket().emit("close");
+    expect(live.failure()).toBe("The xAI live transcription connection closed.");
   });
 
   it("times out, honors cancellation, and requires a WebSocket client", async () => {

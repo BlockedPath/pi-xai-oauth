@@ -7,6 +7,7 @@ import {
   nonBlockFlag,
   openUnfollowedFile,
   physicalWorkspaceSearchPath,
+  readCappedBytes,
   throwIfAborted,
 } from "./grok-native-paths";
 
@@ -345,6 +346,16 @@ export async function runLocalGrep(
   const sharedContext = boundedContext(params.context);
   const beforeContext = boundedContext(params.beforeContext ?? sharedContext);
   const afterContext = boundedContext(params.afterContext ?? sharedContext);
+  if (limit === 0) {
+    // Nothing can be shown, so validate the remaining arguments and skip the
+    // scan. Report the limit rather than claiming that nothing matched.
+    matchesFileType(searchPath, params.type);
+    createSafeRegexMatcher(params.pattern, !!params.ignoreCase, !!params.multiline);
+    return {
+      content: [{ type: "text" as const, text: "\n[0 output line limit reached]" }],
+      details: { outputLimitReached: true, byteLimitReached: false, scanLimitReached: false },
+    };
+  }
   const files = await collectLocalFiles(
     searchPath,
     searchPath,
@@ -379,7 +390,7 @@ export async function runLocalGrep(
   try {
     for (const filePath of files) {
     checkGrepBudget(signal, deadline);
-    if (limit > 0 && outputCount >= limit) {
+    if (outputCount >= limit) {
       limitReached = true;
       break;
     }
@@ -396,8 +407,19 @@ export async function runLocalGrep(
         scanLimitReached = true;
         break;
       }
-      totalScannedBytes += info.size;
-      rawContent = await handle.readFile("utf8");
+      // The file can grow after stat(), so cap and count the bytes actually read.
+      const bytes = await readCappedBytes(
+        handle,
+        Math.min(MAX_GROK_GREP_FILE_BYTES, MAX_GROK_GREP_TOTAL_BYTES - totalScannedBytes),
+        () => checkGrepBudget(signal, deadline),
+      );
+      totalScannedBytes += bytes.length;
+      if (totalScannedBytes > MAX_GROK_GREP_TOTAL_BYTES) {
+        scanLimitReached = true;
+        break;
+      }
+      if (bytes.length > MAX_GROK_GREP_FILE_BYTES) continue;
+      rawContent = bytes.toString("utf8");
     } catch (error) {
       skipUnreadableSearchEntry(error);
       continue;

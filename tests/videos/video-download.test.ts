@@ -183,6 +183,8 @@ describe("video download safety", () => {
     expect(dualStackRequest).toHaveBeenCalled();
     const pinned = dualStackRequest.mock.calls[0][0];
     expect(pinned.lookup).toEqual(expect.any(Function));
+    // Sockets pooled by https.globalAgent would bypass the pinned lookup.
+    expect(pinned.agent).toBe(false);
     await new Promise<void>((resolve, reject) => {
       pinned.lookup("cdn.example.test", {}, (err: Error | null, address: string, family: number) => {
         try {
@@ -228,6 +230,30 @@ describe("video download safety", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("skips DNS entirely when the caller signal is already aborted", async () => {
+    const lookup = publicLookup();
+    const request = vi.fn();
+    await expect(downloadXaiVideo({ ...downloadBase, signal: AbortSignal.abort() }, {
+      lookup,
+      request: request as any,
+    })).rejects.toThrow(/Local video download was cancelled; the remote xAI video job may continue/);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("observes an abort that fires while the DNS lookup is being started", async () => {
+    const controller = new AbortController();
+    const request = vi.fn();
+    await expect(downloadXaiVideo({ ...downloadBase, signal: controller.signal }, {
+      lookup: vi.fn(() => {
+        controller.abort();
+        return new Promise(() => {});
+      }) as any,
+      request: request as any,
+    })).rejects.toThrow(/cancelled/);
+    expect(request).not.toHaveBeenCalled();
+  }, 5_000);
+
   it("rejects credentialed, hashed, IP, non-443, and oversized download URLs before DNS", async () => {
     const lookup = vi.fn();
     const request = vi.fn();
@@ -238,6 +264,10 @@ describe("video download safety", () => {
       .rejects.toThrow(/failed safely/);
     await expect(downloadXaiVideo({ ...downloadBase, url: "https://93.184.216.34/video.mp4" }, deps))
       .rejects.toThrow(/failed safely/);
+    for (const host of ["[::1]", "[2606:4700::6812:1350]", "[::ffff:93.184.216.34]"]) {
+      await expect(downloadXaiVideo({ ...downloadBase, url: `https://${host}/video.mp4` }, deps))
+        .rejects.toThrow(/failed safely/);
+    }
     await expect(downloadXaiVideo({ ...downloadBase, url: "https://cdn.example.test:444/video.mp4" }, deps))
       .rejects.toThrow(/failed safely/);
     await expect(downloadXaiVideo({

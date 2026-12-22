@@ -10,12 +10,67 @@
  * `ExtensionContext` directly).
  */
 
+/** A Pi model, as far as credential resolution identifies it. */
+export interface PiModelView {
+  provider?: string;
+  id?: string;
+}
+
+/** One entry of Pi's credential store; only the discriminating fields are read. */
+export interface PiStoredCredentialView {
+  type?: string;
+  access?: unknown;
+  expires?: unknown;
+}
+
+/** Request headers from Pi; later versions use null to suppress a header. */
+export type PiRequestHeadersView = Record<string, string | null>;
+
+/** Pi's resolved request auth, flattened so callers check `ok` and each field. */
+export interface PiRequestAuthView {
+  ok: boolean;
+  apiKey?: string;
+  headers?: PiRequestHeadersView;
+  error?: string;
+}
+
+/** The result of Pi's newer `getAuth`/`getProviderAuth` lookups. */
+export interface PiAuthResolutionView {
+  auth?: { apiKey?: string; headers?: PiRequestHeadersView };
+}
+
+/** Pi's model runtime; `getAuth` is absent on the oldest supported versions. */
+export interface PiAuthRuntimeView {
+  getAuth?(target: PiModelView | string): Promise<PiAuthResolutionView | undefined>;
+}
+
+/**
+ * Pi's model registry, limited to model lookup and auth. Every member is
+ * optional because the supported Pi versions expose different subsets.
+ */
+export interface PiModelRegistryView extends PiAuthRuntimeView {
+  modelRuntime?: PiAuthRuntimeView;
+  authStorage?: { get?(providerId: string): PiStoredCredentialView | undefined };
+  find?(providerId: string, modelId: string): PiModelView | undefined;
+  isUsingOAuth?(model: PiModelView): boolean;
+  getProviderAuthStatus?(providerId: string): { configured?: boolean; source?: string } | undefined;
+  getApiKeyAndHeaders?(model: PiModelView): Promise<PiRequestAuthView>;
+  getProviderAuth?(providerId: string): Promise<PiAuthResolutionView | undefined>;
+}
+
 /**
  * Context fields some Pi builds supply beyond the typed `ExtensionContext`;
  * read them defensively and never assume they exist.
  */
 export interface PiContextExtras {
-  modelRuntime?: unknown;
+  modelRuntime?: PiAuthRuntimeView;
+  apiKey?: string;
+}
+
+/** Any Pi context, limited to the fields credential resolution reads. */
+export interface PiAuthContextView extends PiContextExtras {
+  model?: PiModelView;
+  modelRegistry?: PiModelRegistryView;
 }
 
 export type PiNotifyLevel = "info" | "warning" | "error";
@@ -66,7 +121,7 @@ export interface PiSessionManagerView {
 }
 
 /** Pi's command/shortcut context, limited to the fields this extension reads. */
-export interface PiCommandContextView {
+export interface PiCommandContextView extends PiAuthContextView {
   mode?: string;
   hasUI?: boolean;
   ui: PiUiView;

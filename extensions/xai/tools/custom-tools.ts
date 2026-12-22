@@ -1,6 +1,12 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveXaiCredential } from "../auth";
-import { DEFAULT_XAI_IMAGE_MODEL, DEFAULT_XAI_MODEL } from "../constants";
+import {
+  DEFAULT_XAI_IMAGE_MODEL,
+  DEFAULT_XAI_MODEL,
+  DEFAULT_XAI_MULTI_AGENT_MODEL,
+  XAI_GROK_NATIVE_WEB_SEARCH_DISPATCH_NAME,
+  XAI_GROK_NATIVE_WEB_SEARCH_NAME,
+} from "../constants";
 import {
   executeXaiImageEdit,
   ImageEditOperationError,
@@ -17,9 +23,15 @@ import {
   IMAGE_TO_VIDEO_MAX_PROMPT_CHARS,
 } from "../media/constants";
 import { normalizeXaiImageInput } from "../images";
-import { defaultXaiRuntimeModelId, grokSupportsReasoningEffort, normalizedXaiModelId } from "../models";
+import {
+  defaultXaiRuntimeModelId,
+  entitledXaiMultiAgentModelId,
+  grokSupportsReasoningEffort,
+  isXaiRuntimeModelEntitled,
+  normalizedXaiModelId,
+} from "../models";
 import { createXaiResponse, postXaiJson } from "../responses";
-import { resolveXaiRoute } from "../routing";
+import { credentialUsesXaiPackageCatalog, resolveXaiRoute } from "../routing";
 import { extractResponsesText, messageFromError, statusFromError } from "../text";
 import { XaiVoiceOperationError } from "../voice/common";
 import {
@@ -37,7 +49,7 @@ import { executeXaiTranscribeAudioFile, validateXaiTranscribeAudioInput } from "
 import { XAI_IMAGE_REFERENCE_SCHEMA, xaiTextInput, xaiToolError } from "./common";
 import { activeXaiModel, isXaiNetworkToolActive, type XaiNetworkToolName } from "./model-scope";
 
-function activeModelForXaiTool(pi: ExtensionAPI, ctx: any, toolName: XaiNetworkToolName) {
+function activeModelForXaiTool(pi: ExtensionAPI, ctx: ExtensionContext, toolName: XaiNetworkToolName) {
   if (!isXaiNetworkToolActive(pi, toolName)) return undefined;
   const model = activeXaiModel(ctx);
   return model;
@@ -55,6 +67,35 @@ function invalidXaiImageInputError() {
     "Error: Invalid image input. Provide a valid image URL, data URL, or supported local workspace file. No xAI request was sent.",
     { error: true },
   );
+}
+
+/** Explain a missing multi-agent entitlement, naming only tools the active model can run. */
+function noXaiMultiAgentModelError(pi: ExtensionAPI, activeModelId: string) {
+  const alternatives = ([
+    ["xai_deep_research", "xai_deep_research"],
+    [XAI_GROK_NATIVE_WEB_SEARCH_DISPATCH_NAME, XAI_GROK_NATIVE_WEB_SEARCH_NAME],
+  ] as const).map(([toolName, displayName]) =>
+    `${displayName} (${isXaiNetworkToolActive(pi, toolName) ? "enabled" : "enable it with /xai-tools"})`
+  );
+  const nextStep = isXaiRuntimeModelEntitled(activeModelId)
+    ? `Alternatives with the selected model: ${alternatives.join(" or ")}.`
+    : "The selected model is not in that catalog either; choose an entitled xAI model with /model before using another research tool.";
+  return xaiToolError(
+    `Error: This account's xAI model catalog has no multi-agent model, so xai_multi_agent cannot run. No research request was sent. ${nextStep}`,
+    { error: true, code: "multi_agent_unavailable", agents_used: 0, response_id: "" },
+  );
+}
+
+/**
+ * Return whether an API-supplied image URL is safe to show verbatim. The raw
+ * string is checked first because `new URL()` silently strips tabs, newlines,
+ * and surrounding whitespace and accepts backslashes as slashes.
+ */
+function isSafeXaiImageUrl(value: unknown): value is string {
+  if (typeof value !== "string" || /[\s\p{C}\p{Z}\\]/u.test(value)) return false;
+  const authority = /^https:\/\/([^/?#]+)/i.exec(value)?.[1];
+  // Any "@" in the authority is userinfo, including an empty "https://@host".
+  return !!authority && !authority.includes("@") && URL.canParse(value);
 }
 
 /**
@@ -86,7 +127,7 @@ export function registerCustomXaiTools(pi: ExtensionAPI) {
         },
         required: ["prompt"],
       },
-      execute: async (_toolCallId: string, params: any, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: any, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         const activeModel = activeModelForXaiTool(pi, ctx, "xai_generate_text");
         if (!activeModel) return xaiToolDisabledError("xai_generate_text", { prompt: params?.prompt });
 
@@ -177,14 +218,22 @@ export function registerCustomXaiTools(pi: ExtensionAPI) {
         },
         required: ["query"],
       },
-      execute: async (_toolCallId: string, params: any, _signal: any, _onUpdate: any, ctx: any) => {
-        if (!activeModelForXaiTool(pi, ctx, "xai_multi_agent")) {
+      execute: async (_toolCallId: string, params: any, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
+        const activeModel = activeModelForXaiTool(pi, ctx, "xai_multi_agent");
+        if (!activeModel) {
           return xaiToolDisabledError("xai_multi_agent", { query: params?.query });
         }
         const credential = await resolveXaiCredential(ctx);
         if (!credential) {
           return xaiToolError("Error: No xAI OAuth credentials found. Please run the OAuth login first.", { agents_used: 0, response_id: "" });
         }
+
+        // Only this package's catalog restricts models; API keys and Pi's
+        // built-in provider keep using the known multi-agent slug.
+        const model = credentialUsesXaiPackageCatalog(credential)
+          ? entitledXaiMultiAgentModelId()
+          : DEFAULT_XAI_MULTI_AGENT_MODEL;
+        if (!model) return noXaiMultiAgentModelError(pi, activeModel.id);
 
         const requestedAgents = params.num_agents === 16 ? 16 : 4;
         const effort = params.reasoning_effort || (requestedAgents === 16 ? "high" : "medium");
@@ -193,7 +242,7 @@ export function registerCustomXaiTools(pi: ExtensionAPI) {
         let data: any;
         try {
           data = await createXaiResponse(credential, {
-            model: "grok-4.20-multi-agent-0309",
+            model,
             input: xaiTextInput(prompt),
             reasoning: { effort },
             tools: [{ type: "web_search" }, { type: "x_search" }],
@@ -212,7 +261,9 @@ export function registerCustomXaiTools(pi: ExtensionAPI) {
         return {
           content: [{ type: "text", text }],
           details: {
-            agents_used: agentsUsed,
+            model,
+            // The effort sets the agent count, so claim one only if it was sent.
+            ...(grokSupportsReasoningEffort(model) ? { agents_used: agentsUsed } : {}),
             response_id: data.id,
           },
         };
@@ -235,7 +286,7 @@ export function registerCustomXaiTools(pi: ExtensionAPI) {
         },
         required: ["query"],
       },
-      execute: async (_toolCallId: string, params: { query?: string; count?: number; since?: string; until?: string }, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: { query?: string; count?: number; since?: string; until?: string }, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         const activeModel = activeModelForXaiTool(pi, ctx, "xai_x_search");
         if (!activeModel) return xaiToolDisabledError("xai_x_search", { query: params?.query });
         const credential = await resolveXaiCredential(ctx);
@@ -287,7 +338,7 @@ Be specific and cite examples where helpful.`;
         properties: { code: { type: "string", description: "Python code to execute or analyze" } },
         required: ["code"],
       },
-      execute: async (_toolCallId: string, params: { code?: string }, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: { code?: string }, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         const activeModel = activeModelForXaiTool(pi, ctx, "xai_code_execution");
         if (!activeModel) return xaiToolDisabledError("xai_code_execution", { code: params?.code });
         const credential = await resolveXaiCredential(ctx);
@@ -327,7 +378,7 @@ Be specific and cite examples where helpful.`;
         },
         required: ["prompt"],
       },
-      execute: async (_toolCallId: string, params: { prompt?: string; model?: string; size?: string; n?: number }, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: { prompt?: string; model?: string; size?: string; n?: number }, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         if (!activeModelForXaiTool(pi, ctx, "xai_generate_image")) {
           return xaiToolDisabledError("xai_generate_image", { prompt: params?.prompt });
         }
@@ -364,12 +415,31 @@ Be specific and cite examples where helpful.`;
           const status = statusFromError(error);
           return xaiToolError(`xAI Image API Error${status ? ` ${status}` : ""}: ${messageFromError(error)}`, { error: true, status, prompt: params.prompt });
         }
-        const images = data.data || [];
-        const urls = images.map((img: any) => img.url).filter(Boolean);
-        const text = urls.length > 0 
-          ? `Generated ${urls.length} image(s):\n${urls.map((u: string) => `- ${u}`).join("\n")}` 
-          : "Image generation completed but no URLs returned.";
-        return { content: [{ type: "text", text }], details: { prompt: params.prompt, urls, count: urls.length } };
+        const images: unknown[] = Array.isArray(data?.data) ? data.data : [];
+        const returned = images
+          .map((img) => (img as { url?: unknown } | null | undefined)?.url)
+          .filter((url) => url !== undefined && url !== null && url !== "");
+        const urls = returned.filter(isSafeXaiImageUrl);
+        // Rejected values are only counted: they are untrusted and never echoed.
+        const invalidCount = returned.length - urls.length;
+        const text = urls.length > 0
+          ? [
+              `Generated ${urls.length} image(s):`,
+              ...urls.map((url) => `- ${url}`),
+              ...(invalidCount > 0 ? [`Omitted ${invalidCount} invalid image URL(s) returned by xAI.`] : []),
+            ].join("\n")
+          : invalidCount > 0
+            ? "Image generation completed but xAI returned no valid HTTPS image URL."
+            : "Image generation completed but no URLs returned.";
+        return {
+          content: [{ type: "text", text }],
+          details: {
+            prompt: params.prompt,
+            urls,
+            count: urls.length,
+            ...(invalidCount > 0 ? { invalid_url_count: invalidCount } : {}),
+          },
+        };
       },
     } as any);
 
@@ -408,7 +478,7 @@ Be specific and cite examples where helpful.`;
         required: ["prompt", "image"],
         additionalProperties: false,
       },
-      execute: async (_toolCallId: string, params: any, signal: AbortSignal | undefined, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: any, signal: AbortSignal | undefined, _onUpdate: any, ctx: ExtensionContext) => {
         if (!activeModelForXaiTool(pi, ctx, "xai_edit_image")) {
           return xaiToolDisabledError("xai_edit_image");
         }
@@ -483,7 +553,7 @@ Be specific and cite examples where helpful.`;
         required: ["image"],
         additionalProperties: false,
       },
-      execute: async (_toolCallId: string, params: unknown, signal: AbortSignal | undefined, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: unknown, signal: AbortSignal | undefined, _onUpdate: any, ctx: ExtensionContext) => {
         if (!activeModelForXaiTool(pi, ctx, "xai_image_to_video")) {
           return xaiToolDisabledError("xai_image_to_video");
         }
@@ -564,7 +634,7 @@ Be specific and cite examples where helpful.`;
         required: ["text"],
         additionalProperties: false,
       },
-      execute: async (_toolCallId: string, params: unknown, signal: AbortSignal | undefined, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: unknown, signal: AbortSignal | undefined, _onUpdate: any, ctx: ExtensionContext) => {
         if (!activeModelForXaiTool(pi, ctx, "xai_text_to_speech")) {
           return xaiToolDisabledError("xai_text_to_speech");
         }
@@ -630,7 +700,7 @@ Be specific and cite examples where helpful.`;
         required: ["path"],
         additionalProperties: false,
       },
-      execute: async (_toolCallId: string, params: unknown, signal: AbortSignal | undefined, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: unknown, signal: AbortSignal | undefined, _onUpdate: any, ctx: ExtensionContext) => {
         if (!activeModelForXaiTool(pi, ctx, "xai_transcribe_audio")) {
           return xaiToolDisabledError("xai_transcribe_audio");
         }
@@ -691,7 +761,7 @@ Be specific and cite examples where helpful.`;
         },
         required: ["content"],
       },
-      execute: async (_toolCallId: string, params: { content?: string; aspect?: string; tone?: string }, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: { content?: string; aspect?: string; tone?: string }, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         const activeModel = activeModelForXaiTool(pi, ctx, "xai_critique");
         if (!activeModel) return xaiToolDisabledError("xai_critique", { content: params?.content });
         const credential = await resolveXaiCredential(ctx);
@@ -726,7 +796,7 @@ Be specific and cite examples where helpful.`;
         },
         required: ["image"],
       },
-      execute: async (_toolCallId: string, params: { image?: string; question?: string }, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: { image?: string; question?: string }, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         const activeModel = activeModelForXaiTool(pi, ctx, "xai_analyze_image");
         if (!activeModel) return xaiToolDisabledError("xai_analyze_image");
         const question = params.question || "Describe this image in detail, including objects, text, style, and any notable details.";
@@ -771,7 +841,7 @@ Be specific and cite examples where helpful.`;
         },
         required: ["topic"],
       },
-      execute: async (_toolCallId: string, params: { topic?: string; depth?: string }, _signal: any, _onUpdate: any, ctx: any) => {
+      execute: async (_toolCallId: string, params: { topic?: string; depth?: string }, _signal: any, _onUpdate: any, ctx: ExtensionContext) => {
         const activeModel = activeModelForXaiTool(pi, ctx, "xai_deep_research");
         if (!activeModel) return xaiToolDisabledError("xai_deep_research", { topic: params?.topic });
         const credential = await resolveXaiCredential(ctx);

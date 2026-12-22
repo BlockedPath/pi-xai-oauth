@@ -1,6 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
+import { awaitAbortable, throwIfAborted } from "./abort";
 import { XAI_USER_AGENT } from "./constants";
 import {
   IMAGE_TO_VIDEO_DOWNLOAD_TIMEOUT_MS,
@@ -82,9 +83,11 @@ function safeVideoUrl(value: string): URL {
   } catch {
     throw new VideoDownloadError();
   }
+  // WHATWG URLs keep the brackets on IPv6 literals, which isIP() does not recognize.
+  const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
   if (
     url.protocol !== "https:" || url.username || url.password || url.hash ||
-    (url.port && url.port !== "443") || !url.hostname || isIP(url.hostname)
+    (url.port && url.port !== "443") || !host || isIP(host)
   ) throw new VideoDownloadError();
   return url;
 }
@@ -113,14 +116,11 @@ export async function downloadXaiVideo(options: {
   if (options.signal?.aborted) controller.abort();
   const timeout = setTimeout(() => controller.abort(), dependencies.timeoutMs ?? IMAGE_TO_VIDEO_DOWNLOAD_TIMEOUT_MS);
   try {
-    const addresses = await Promise.race([
+    throwIfAborted(controller.signal);
+    const addresses = await awaitAbortable(
       lookup(url.hostname, { all: true, verbatim: true }) as Promise<AddressRecord[]>,
-      new Promise<never>((_resolve, reject) => controller.signal.addEventListener(
-        "abort",
-        () => reject(new DOMException("Cancelled", "AbortError")),
-        { once: true },
-      )),
-    ]);
+      controller.signal,
+    );
     // IPv6 answers are intentionally non-public, but dual-stack CDNs almost always
     // return mixed A/AAAA records. Select only public IPv4 pins and still fail closed
     // when any private/special-use IPv4 answer is present (DNS rebinding defense).
@@ -140,6 +140,8 @@ export async function downloadXaiVideo(options: {
         port: 443,
         path: `${url.pathname}${url.search}`,
         method: "GET",
+        // A pooled keep-alive socket would skip the pinned lookup and secureConnect check.
+        agent: false,
         headers: {
           Accept: "video/mp4, application/mp4",
           "User-Agent": XAI_USER_AGENT,

@@ -1,4 +1,11 @@
-import type { OAuthCredentials, OAuthLoginCallbacks } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  Context,
+  Model,
+  OAuthCredentials,
+  OAuthLoginCallbacks,
+  SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { selectXaiModelCatalog, type XaiCatalogSelection } from "./xai/catalog";
 import { getGrokAuthCredentials, getStartupXaiCatalogAuth, resolveRegistryRequestAuth } from "./xai/auth";
@@ -39,8 +46,8 @@ export default async function (pi: ExtensionAPI) {
 
   // One stable reference: hosts that share a provider registry across sessions can then
   // accept a catalog refresh as a models-only update instead of a new implementation.
-  const streamSimple = ((model: any, context: any, options: any) =>
-    streamSimpleXaiResponses(model, context, options, visionRouting)) as any;
+  const streamSimple = (model: Model<Api>, context: Context, options?: SimpleStreamOptions) =>
+    streamSimpleXaiResponses(model, context, options, visionRouting);
 
   const providerConfig = () => ({
     name: "xAI (OAuth)",
@@ -49,7 +56,7 @@ export default async function (pi: ExtensionAPI) {
     models: providerModels(currentModels),
     authHeader: true,
     streamSimple,
-    oauth: oauth as any,
+    oauth,
   });
 
   const curatedFallbackSelection = (): XaiCatalogSelection => ({

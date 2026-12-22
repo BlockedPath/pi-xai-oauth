@@ -1,6 +1,12 @@
 import { resolveXaiRoute, type XaiCredential } from "../routing";
 import { xaiLiveSpeechHeaders } from "../wire";
-import { XaiVoiceOperationError } from "./common";
+import {
+  defaultSocketFactory,
+  XaiVoiceOperationError,
+  type XaiLiveSocket,
+  type XaiLiveSocketFactory,
+  type XaiVoiceErrorCode,
+} from "./common";
 import {
   XAI_DICTATION_SAMPLE_RATE,
   XAI_LIVE_STT_CONNECT_TIMEOUT_MS,
@@ -15,20 +21,7 @@ import {
 // Strip C0/C1 controls so live text can never carry terminal escape sequences.
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/g;
 
-/** Minimal WebSocket surface used here; Node's undici and Bun both accept handshake headers. */
-export interface XaiLiveSocket {
-  readonly readyState: number;
-  readonly bufferedAmount: number;
-  binaryType: string;
-  send(data: string | Uint8Array): void;
-  close(code?: number): void;
-  addEventListener(type: string, listener: (event: any) => void): void;
-}
-
-export type XaiLiveSocketFactory = (
-  url: string,
-  options: { headers: Record<string, string> },
-) => XaiLiveSocket;
+export type { XaiLiveSocket, XaiLiveSocketFactory } from "./common";
 
 export interface LiveTranscriptionDependencies {
   createSocket?: XaiLiveSocketFactory;
@@ -49,12 +42,6 @@ export interface XaiLiveTranscription {
   finish(signal?: AbortSignal): Promise<string>;
   /** Close the stream without waiting for a transcript. */
   close(): void;
-}
-
-function defaultSocketFactory(): XaiLiveSocketFactory | undefined {
-  const WebSocketImpl = (globalThis as any).WebSocket;
-  if (typeof WebSocketImpl !== "function") return undefined;
-  return (url, options) => new WebSocketImpl(url, options) as XaiLiveSocket;
 }
 
 function clean(text: unknown): string {
@@ -136,11 +123,23 @@ export async function connectXaiLiveTranscription(options: {
   let finishing = false;
   let closed = false;
   let carry: Uint8Array | undefined;
+  // The first failure before `transcript.created`; it can precede `settleReady`.
+  let handshakeError: XaiVoiceOperationError | undefined;
   let settleReady: ((error?: XaiVoiceOperationError) => void) | undefined;
   let settleFinish: (() => void) | undefined;
 
   const transcriptLength = () => finals.reduce((total, text) => total + text.length + 1, 0) + locked.length + interim.length;
-  const fail = (reason: string) => {
+  const rejectHandshake = (message: string, code: XaiVoiceErrorCode) => {
+    if (handshakeError) return;
+    handshakeError = new XaiVoiceOperationError(message, code);
+    closeSocket();
+    settleReady?.(handshakeError);
+  };
+  const fail = (reason: string, code: XaiVoiceErrorCode = "network_failure") => {
+    if (!ready) {
+      rejectHandshake(reason, code);
+      return;
+    }
     failure ??= reason;
     closeSocket();
     settleFinish?.();
@@ -156,17 +155,18 @@ export async function connectXaiLiveTranscription(options: {
   };
 
   socket.addEventListener("message", (event: any) => {
+    if (handshakeError) return;
     const data = event?.data;
     if (typeof data !== "string") return;
     if (Buffer.byteLength(data, "utf8") > XAI_LIVE_STT_MAX_MESSAGE_BYTES) {
-      fail("xAI live transcription sent an oversized message.");
+      fail("xAI live transcription sent an oversized message.", "invalid_response");
       return;
     }
     let message: any;
     try {
       message = JSON.parse(data);
     } catch {
-      fail("xAI live transcription sent an invalid message.");
+      fail("xAI live transcription sent an invalid message.", "invalid_response");
       return;
     }
     switch (message?.type) {
@@ -195,44 +195,41 @@ export async function connectXaiLiveTranscription(options: {
         return;
       case "error":
         // xAI's error text is not reflected; the clip can still be uploaded.
-        fail("xAI live transcription reported an error.");
-        settleReady?.(new XaiVoiceOperationError("xAI live transcription reported an error.", "http_failure"));
+        fail("xAI live transcription reported an error.", "http_failure");
         return;
       default:
         return;
     }
   });
   socket.addEventListener("error", () => {
-    fail("The xAI live transcription connection failed.");
-    settleReady?.(new XaiVoiceOperationError("xAI live transcription could not connect.", "network_failure"));
+    fail(ready ? "The xAI live transcription connection failed." : "xAI live transcription could not connect.");
   });
   socket.addEventListener("close", () => {
     closed = true;
+    if (!ready) {
+      rejectHandshake("xAI live transcription could not connect.", "network_failure");
+      return;
+    }
     if (!finishing && doneText === undefined) failure ??= "The xAI live transcription connection closed.";
-    settleReady?.(new XaiVoiceOperationError("xAI live transcription could not connect.", "network_failure"));
     settleFinish?.();
   });
 
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
-      settle(new XaiVoiceOperationError("xAI live transcription timed out while connecting.", "timeout"));
+      rejectHandshake("xAI live transcription timed out while connecting.", "timeout");
     }, dependencies.connectTimeoutMs ?? XAI_LIVE_STT_CONNECT_TIMEOUT_MS);
-    const onAbort = () => settle(new XaiVoiceOperationError("xAI live transcription was cancelled.", "cancelled"));
+    const onAbort = () => rejectHandshake("xAI live transcription was cancelled.", "cancelled");
     function settle(error?: XaiVoiceOperationError) {
       if (!settleReady) return;
       settleReady = undefined;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
-      if (error) {
-        closeSocket();
-        reject(error);
-      } else {
-        resolve();
-      }
+      if (error) reject(error);
+      else resolve();
     }
     settleReady = settle;
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    if (ready) settle();
+    if (ready || handshakeError) settle(handshakeError);
   });
 
   return {

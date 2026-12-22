@@ -66,7 +66,7 @@ describe("xAI image generation tool", () => {
     );
     expect(new Headers(requests[0].init.headers).get("X-XAI-Token-Auth")).toBeNull();
     expect(new Headers(requests[0].init.headers).get("x-grok-client-mode")).toBeNull();
-    expect(requests[0].init.signal).toBe(controller.signal);
+    expect(requests[0].init.signal).toBeInstanceOf(AbortSignal);
     const schema = h.tools.get("xai_generate_image").parameters.properties;
     expect(schema).not.toHaveProperty("size");
     expect(schema.n).toMatchObject({ minimum: 1, maximum: 4 });
@@ -94,6 +94,8 @@ describe("xAI image generation tool", () => {
       "fetch",
       vi.fn(async (_url: any, init: RequestInit) => {
         signal = init.signal as AbortSignal;
+        expect(signal.aborted).toBe(false);
+        controller.abort();
         return jsonResponse({ data: [] });
       }),
     );
@@ -106,6 +108,6 @@ describe("xAI image generation tool", () => {
         () => {},
         authContext(),
       );
-    expect(signal).toBe(controller.signal);
+    expect(signal?.aborted).toBe(true);
   });
 });

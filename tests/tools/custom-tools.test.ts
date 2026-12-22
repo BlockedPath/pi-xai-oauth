@@ -48,7 +48,8 @@ async function run(name: any, params: any, model: any = TEST_MODEL) {
   expect(new Headers(request.init.headers).get("Authorization")).toBe(
     "Bearer oauth-token",
   );
-  expect(request.init.signal).toBe(controller.signal);
+  // The transport composes the caller signal with its own deadline.
+  expect(request.init.signal).toBeInstanceOf(AbortSignal);
   return result;
 }
 

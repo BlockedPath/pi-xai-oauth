@@ -56,7 +56,8 @@ export class Mp4StreamInspector {
         offset += consumed;
         continue;
       }
-      const headerSize = this.extendedType ? 8 : 8;
+      // Both the size/type header and the 64-bit size that may follow it are 8 bytes.
+      const headerSize = 8;
       const needed = headerSize - this.header.length;
       const consumed = Math.min(needed, chunk.length - offset);
       this.header = Buffer.concat([this.header, chunk.subarray(offset, offset + consumed)]);

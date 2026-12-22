@@ -21,6 +21,29 @@ export class XaiVoiceOperationError extends Error {
   }
 }
 
+/** Minimal WebSocket surface used here; Node's undici and Bun both accept handshake headers. */
+export interface XaiLiveSocket {
+  readonly readyState: number;
+  readonly bufferedAmount: number;
+  binaryType: string;
+  send(data: string | Uint8Array): void;
+  close(code?: number): void;
+  addEventListener(type: string, listener: (event: any) => void): void;
+}
+
+/** Open one voice WebSocket with handshake headers. */
+export type XaiLiveSocketFactory = (
+  url: string,
+  options: { headers: Record<string, string> },
+) => XaiLiveSocket;
+
+/** Return a factory over the runtime's global WebSocket client, or undefined when it has none. */
+export function defaultSocketFactory(): XaiLiveSocketFactory | undefined {
+  const WebSocketImpl = (globalThis as any).WebSocket;
+  if (typeof WebSocketImpl !== "function") return undefined;
+  return (url, options) => new WebSocketImpl(url, options) as XaiLiveSocket;
+}
+
 /** Throw a stable invalid-input voice error. */
 export function invalidVoiceInput(message: string): never {
   throw new XaiVoiceOperationError(message, "invalid_input");

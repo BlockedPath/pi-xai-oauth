@@ -1,3 +1,12 @@
+# December audit issues — 2026-12-22
+
+- On `fix/audit-issues-298-307` (from `9951191`): #299, #300 and #302–#307 are fixed with regression tests. #301 was already fixed by #314.
+- #298: agents may not edit `publish.yml`, so the maintainer applied the patch that pins its actions and drops checkout credentials. It first runs at the next release. The matching `ci.yml` version comments were wrong and are corrected.
+- JSON tool requests default to a 60-minute deadline and a 32 MiB response cap, so long research calls are not cut off.
+- The redirect guard cannot tell whether another extension's `fetch` wrapper still calls it, so a new stream may briefly add a second guard on the outside. It is removed when the stream ends.
+- A second implementation of the same issues on `fix/december-audit-issues` was not used, apart from its `ci.yml` comments and wire-protocol wording.
+- Windows setup was simulated. Login, voice, image and video changes were tested against fixtures only.
+
 # Long-running session setup — 2026-12-21
 
 - On `chore/long-session-setup`: `publish.yml` waits for the `release` environment, `scripts/check.sh` collects the PR checks, and a cloud-only Stop hook, a `verify` skill and `REVIEW.md` are tracked in the repo.

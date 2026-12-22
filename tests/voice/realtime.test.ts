@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildXaiRealtimeSessionUpdate,
   connectXaiRealtime,
@@ -24,7 +24,12 @@ function handlers() {
   return { events, value };
 }
 
-function open(options: { signal?: AbortSignal; connectTimeoutMs?: number; maxBufferedBytes?: number } = {}) {
+function open(options: {
+  signal?: AbortSignal;
+  connectTimeoutMs?: number;
+  maxBufferedBytes?: number;
+  beforeSettle?: (socket: FakeSocket) => void;
+} = {}) {
   let socket!: FakeSocket;
   const h = handlers();
   const pending = connectXaiRealtime(
@@ -33,6 +38,12 @@ function open(options: { signal?: AbortSignal; connectTimeoutMs?: number; maxBuf
     {
       createSocket: (url, init) => {
         socket = new FakeSocket(url, init);
+        const listen = socket.addEventListener.bind(socket);
+        socket.addEventListener = (type, listener) => {
+          listen(type, listener);
+          // "close" is registered last, just before the connect promise is created.
+          if (type === "close") options.beforeSettle?.(socket);
+        };
         return socket as any;
       },
       connectTimeoutMs: options.connectTimeoutMs ?? 1_000,
@@ -48,6 +59,10 @@ async function ready(options: Parameters<typeof open>[0] = {}) {
   opened.socket().message({ type: "session.updated" });
   return { conversation: await opened.pending, socket: opened.socket(), events: opened.events };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("xAI realtime voice chat", () => {
   it("connects to the pinned realtime route with the OAuth bearer and configures the session", async () => {
@@ -90,6 +105,79 @@ describe("xAI realtime voice chat", () => {
     expect(error.message).toMatch(message);
     expect(error.message).not.toMatch(/secret/);
     expect(events).toEqual([]);
+  });
+
+  const oversized = "secret".repeat(400_000);
+
+  it.each([
+    ["an oversized frame", (socket: FakeSocket) => socket.message(oversized), "Grok voice chat received an oversized message.", "invalid_response"],
+    ["a malformed frame", (socket: FakeSocket) => socket.message("{secret"), "Grok voice chat received an invalid message.", "invalid_response"],
+    ["a failed session.update", (socket: FakeSocket) => {
+      socket.throwOnSend = true;
+      socket.emit("open");
+    }, "The Grok voice chat connection failed.", "network_failure"],
+  ])("rejects at once on %s before ready and stays settled", async (_name, trigger, message, code) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const added = vi.spyOn(controller.signal, "addEventListener");
+    const removed = vi.spyOn(controller.signal, "removeEventListener");
+    const { pending, socket, events } = open({ signal: controller.signal });
+    const caught = pending.catch((error) => error);
+    trigger(socket());
+    // Fake time never advances, so only the frame itself can reject this.
+    await expect(caught).resolves.toMatchObject({ name: "XaiVoiceOperationError", message, code });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(added).toHaveBeenCalledTimes(1);
+    expect(removed).toHaveBeenCalledTimes(1);
+
+    socket().message({ type: "session.updated" });
+    socket().message({ type: "input_audio_buffer.speech_started" });
+    socket().message("{");
+    socket().emit("error");
+    socket().emit("close");
+    controller.abort();
+    expect(events).toEqual([]);
+    expect(socket().closes).toEqual([1000]);
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["error", (socket: FakeSocket) => socket.emit("error"), "Grok voice chat could not connect.", "network_failure", [1000]],
+    ["close", (socket: FakeSocket) => socket.emit("close"), "Grok voice chat could not connect.", "network_failure", []],
+    ["refusal", (socket: FakeSocket) => socket.message({ type: "error" }), "xAI refused the Grok voice chat session. Check that this account includes Grok voice.", "http_failure", [1000]],
+    ["malformed frame, then error, close and ready", (socket: FakeSocket) => {
+      socket.message("{");
+      socket.emit("error");
+      socket.emit("close");
+      socket.message({ type: "session.updated" });
+    }, "Grok voice chat received an invalid message.", "invalid_response", [1000]],
+  ])("rejects with the first failure on a synchronous %s", async (_name, beforeSettle, message, code, closes) => {
+    vi.useFakeTimers();
+    const { pending, socket, events } = open({ beforeSettle });
+    await expect(pending).rejects.toMatchObject({ message, code });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(socket().closes).toEqual(closes);
+    expect(events).toEqual([]);
+  });
+
+  it("resolves when session.updated arrives synchronously", async () => {
+    vi.useFakeTimers();
+    const { pending, socket, events } = open({ beforeSettle: (value) => value.message({ type: "session.updated" }) });
+    await pending;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(socket().closes).toEqual([]);
+    socket().emit("close");
+    socket().emit("error");
+    expect(events).toEqual([["close", undefined]]);
+  });
+
+  it("ignores a late session.updated after timing out", async () => {
+    const { pending, socket, events } = open({ connectTimeoutMs: 5 });
+    await expect(pending).rejects.toMatchObject({ code: "timeout" });
+    socket().message({ type: "session.updated" });
+    socket().emit("close");
+    expect(events).toEqual([]);
+    expect(socket().closes).toEqual([1000]);
   });
 
   it("times out, cancels, and requires a WebSocket client", async () => {

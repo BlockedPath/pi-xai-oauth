@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { DEFAULT_XAI_MODEL, XAI_PROVIDER_ID } from "./constants";
+import { DEFAULT_XAI_MODEL, DEFAULT_XAI_MULTI_AGENT_MODEL, XAI_PROVIDER_ID } from "./constants";
 import { resolveXaiRoute, type XaiCredentialKind } from "./routing";
 export {
   resolveXaiClientMode,
@@ -348,6 +348,25 @@ export function isXaiRuntimeModelEntitled(modelId: string): boolean {
 export function getXaiRuntimeModel(modelId: string): XaiCatalogModel | undefined {
   const normalized = normalizedXaiModelId(modelId);
   return runtimeModels.find((model) => model.id.toLowerCase() === normalized);
+}
+
+const MULTI_AGENT_LABEL = /(?:^|[^a-z0-9])multi[-_. ]?agent(?:$|[^a-z0-9])/i;
+const NEGATED_MULTI_AGENT_LABEL = /(?:^|[^a-z0-9])(?:non|no|not|without)[-_. ]?multi[-_. ]?agent/i;
+
+/** Return true only when a catalog model's id or display name says it is multi-agent. */
+export function isXaiMultiAgentModel(model: Pick<XaiCatalogModel, "id" | "name">): boolean {
+  const labels = [model.id, model.name];
+  return labels.some((label) => MULTI_AGENT_LABEL.test(label))
+    && !labels.some((label) => NEGATED_MULTI_AGENT_LABEL.test(label));
+}
+
+/**
+ * Choose the multi-agent model from the active OAuth catalog: the known slug
+ * when entitled, otherwise the first entitled model labelled multi-agent.
+ * Never substitutes an ordinary model.
+ */
+export function entitledXaiMultiAgentModelId(): string | undefined {
+  return (getXaiRuntimeModel(DEFAULT_XAI_MULTI_AGENT_MODEL) ?? runtimeModels.find(isXaiMultiAgentModel))?.id;
 }
 
 /** Return whether a provenance value came from bounded authenticated catalog evidence. */

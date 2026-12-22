@@ -1,6 +1,12 @@
 import { resolveXaiRoute, type XaiCredential } from "../routing";
 import { xaiLiveSpeechHeaders } from "../wire";
-import { XaiVoiceOperationError } from "./common";
+import {
+  defaultSocketFactory,
+  XaiVoiceOperationError,
+  type XaiLiveSocket,
+  type XaiLiveSocketFactory,
+  type XaiVoiceErrorCode,
+} from "./common";
 import {
   XAI_TALK_CONNECT_TIMEOUT_MS,
   XAI_TALK_INPUT_TRANSCRIPTION_MODEL,
@@ -15,7 +21,6 @@ import {
   XAI_TALK_VAD_THRESHOLD,
   type XaiTtsVoice,
 } from "./constants";
-import type { XaiLiveSocket, XaiLiveSocketFactory } from "./live";
 
 const CONTROL_PATTERN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -114,12 +119,6 @@ function decodeAudio(value: unknown): Buffer | undefined {
   return audio.length > 0 && audio.length <= XAI_TALK_MAX_AUDIO_DELTA_BYTES ? audio : undefined;
 }
 
-function defaultSocketFactory(): XaiLiveSocketFactory | undefined {
-  const WebSocketImpl = (globalThis as any).WebSocket;
-  if (typeof WebSocketImpl !== "function") return undefined;
-  return (url, options) => new WebSocketImpl(url, options) as XaiLiveSocket;
-}
-
 /**
  * Open a Grok realtime voice conversation on the pinned
  * `wss://api.x.ai/v1/realtime` route with the OAuth (or API-key) bearer on
@@ -158,6 +157,8 @@ export async function connectXaiRealtime(
   let assistantFinal = false;
   let speechSequence = 0;
   let carry: Uint8Array | undefined;
+  // The first failure before `session.updated`; it can precede `settleReady`.
+  let handshakeError: XaiVoiceOperationError | undefined;
   let settleReady: ((error?: XaiVoiceOperationError) => void) | undefined;
 
   const send = (event: unknown) => {
@@ -177,9 +178,19 @@ export async function connectXaiRealtime(
       // Teardown is best-effort.
     }
   };
-  const end = (reason: string | undefined) => {
+  const rejectHandshake = (message: string, code: XaiVoiceErrorCode) => {
+    if (handshakeError) return;
+    handshakeError = new XaiVoiceOperationError(message, code);
     closeSocket();
-    if (ended || !ready) return;
+    settleReady?.(handshakeError);
+  };
+  const end = (reason: string | undefined, code: XaiVoiceErrorCode = "network_failure") => {
+    if (!ready) {
+      rejectHandshake(reason ?? "Grok voice chat could not connect.", code);
+      return;
+    }
+    closeSocket();
+    if (ended) return;
     ended = true;
     handlers.onClose(reason);
   };
@@ -190,17 +201,18 @@ export async function connectXaiRealtime(
 
   socket.addEventListener("open", () => send(buildXaiRealtimeSessionUpdate(options.voice, options.instructions)));
   socket.addEventListener("message", (event: any) => {
+    if (handshakeError) return;
     const data = event?.data;
     if (typeof data !== "string") return;
     if (Buffer.byteLength(data, "utf8") > XAI_TALK_MAX_MESSAGE_BYTES) {
-      end("Grok voice chat received an oversized message.");
+      end("Grok voice chat received an oversized message.", "invalid_response");
       return;
     }
     let message: any;
     try {
       message = JSON.parse(data);
     } catch {
-      end("Grok voice chat received an invalid message.");
+      end("Grok voice chat received an invalid message.", "invalid_response");
       return;
     }
     const type = typeof message?.type === "string" ? message.type : "";
@@ -209,10 +221,10 @@ export async function connectXaiRealtime(
         ready = true;
         settleReady?.();
       } else if (type === "error") {
-        settleReady?.(new XaiVoiceOperationError(
+        rejectHandshake(
           "xAI refused the Grok voice chat session. Check that this account includes Grok voice.",
           "http_failure",
-        ));
+        );
       }
       return;
     }
@@ -290,34 +302,29 @@ export async function connectXaiRealtime(
     }
   });
   socket.addEventListener("error", () => {
-    settleReady?.(new XaiVoiceOperationError("Grok voice chat could not connect.", "network_failure"));
-    end("The Grok voice chat connection failed.");
+    end(ready ? "The Grok voice chat connection failed." : undefined);
   });
   socket.addEventListener("close", () => {
     closed = true;
-    settleReady?.(new XaiVoiceOperationError("Grok voice chat could not connect.", "network_failure"));
     end(undefined);
   });
 
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
-      settle(new XaiVoiceOperationError("Grok voice chat timed out while connecting.", "timeout"));
+      rejectHandshake("Grok voice chat timed out while connecting.", "timeout");
     }, dependencies.connectTimeoutMs ?? XAI_TALK_CONNECT_TIMEOUT_MS);
-    const onAbort = () => settle(new XaiVoiceOperationError("Grok voice chat was cancelled.", "cancelled"));
+    const onAbort = () => rejectHandshake("Grok voice chat was cancelled.", "cancelled");
     function settle(error?: XaiVoiceOperationError) {
       if (!settleReady) return;
       settleReady = undefined;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
-      if (error) {
-        closeSocket();
-        reject(error);
-      } else {
-        resolve();
-      }
+      if (error) reject(error);
+      else resolve();
     }
     settleReady = settle;
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    if (ready || handshakeError) settle(handshakeError);
   });
 
   return {
