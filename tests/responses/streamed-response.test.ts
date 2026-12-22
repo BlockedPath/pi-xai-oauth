@@ -147,6 +147,31 @@ describe("streamed Responses calls", () => {
     await expect(call(undefined, limits)).rejects.toThrow(tooLarge);
   });
 
+  it("counts UTF-8 bytes, not characters", async () => {
+    const event = { type: "response.output_text.delta", delta: "é".repeat(600) };
+    stub(() => sse([frames(event)], undefined, false));
+    await expect(call(undefined, { maxResponseBytes: 1_000 })).rejects.toThrow(/size limit/);
+  });
+
+  it.each([0, 1, 2])("accepts an event exactly at the limit when split %i characters before its line ends", async (before) => {
+    const data = JSON.stringify(completed({ output: [message("ok")] }));
+    const line = `data: ${data}\r\n`;
+    const split = line.length - before;
+    stub(() => sse([line.slice(0, split), `${line.slice(split)}\r\n`]));
+    await expect(call(undefined, { maxResponseBytes: data.length })).resolves.toMatchObject({ id: "resp" });
+    stub(() => sse([line.slice(0, split), `${line.slice(split)}\r\n`]));
+    await expect(call(undefined, { maxResponseBytes: data.length - 1 })).rejects.toThrow(/size limit/);
+  });
+
+  it("bounds output rebuilt from finished items together with the final event", async () => {
+    const item = { type: "response.output_item.done", output_index: 0, item: message("x".repeat(600)) };
+    const chunks = [frames(item, completed({ metadata: "y".repeat(600) }))];
+    stub(() => sse(chunks));
+    await expect(call(undefined, { maxResponseBytes: 1_000 })).rejects.toThrow(/size limit/);
+    stub(() => sse(chunks));
+    await expect(call(undefined, { maxResponseBytes: 2_000 })).resolves.toMatchObject({ output: [item.item] });
+  });
+
   it("stops when the caller aborts mid-stream, keeping the caller's reason", async () => {
     const controller = new AbortController();
     const reason = new Error("caller stopped");

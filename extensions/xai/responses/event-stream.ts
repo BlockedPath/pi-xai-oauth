@@ -10,10 +10,15 @@
 import { streamBoundedBody } from "../bounded-body";
 import { cancellationError } from "../abort";
 
+/** Longest text around a line's payload: `data: ` and a trailing carriage return. */
+const LINE_FRAMING_BYTES = 7;
+
+const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
+
 /** Bounds and fixed errors for one collected stream; no error may carry response text. */
 export interface StreamedResponseOptions {
-  /** Largest single event, and the most finished output held, in characters. */
-  maxRetainedChars: number;
+  /** Largest single event, and largest returned response, in UTF-8 bytes. */
+  maxResponseBytes: number;
   /** Most bytes accepted over the whole stream. */
   maxTotalBytes: number;
   signal: AbortSignal;
@@ -44,22 +49,23 @@ export async function collectStreamedResponse(
   response: Response,
   options: StreamedResponseOptions,
 ): Promise<any> {
-  const { maxRetainedChars, overflowError, invalidError, failureError, signal } = options;
+  const { maxResponseBytes, overflowError, invalidError, failureError, signal } = options;
   if (!response.body) throw invalidError();
 
   const decoder = new TextDecoder();
   const finishedItems: Array<{ index: number; item: unknown }> = [];
-  let finishedChars = 0;
+  let finishedBytes = 0;
   let result: any;
   let partialLine = "";
+  let partialBytes = 0;
   let eventData: string[] = [];
-  let eventChars = 0;
+  let eventBytes = 0;
 
   const handleEvent = () => {
     if (eventData.length === 0) return;
     const data = eventData.join("\n");
     eventData = [];
-    eventChars = 0;
+    eventBytes = 0;
     if (data === "[DONE]") return;
     let event: any;
     try {
@@ -70,8 +76,8 @@ export async function collectStreamedResponse(
     }
     switch (event?.type) {
       case "response.output_item.done":
-        finishedChars += data.length;
-        if (finishedChars > maxRetainedChars) throw overflowError();
+        finishedBytes += utf8Bytes(JSON.stringify(event.item) ?? "");
+        if (finishedBytes > maxResponseBytes) throw overflowError();
         finishedItems.push({ index: Number(event.output_index) || 0, item: event.item });
         return;
       case "response.completed":
@@ -94,8 +100,9 @@ export async function collectStreamedResponse(
     // The payload repeats its type, so `event:`, `id:` and comment lines add nothing.
     if (!line.startsWith("data:")) return;
     const data = line.slice(line[5] === " " ? 6 : 5);
-    eventChars += data.length;
-    if (eventChars > maxRetainedChars) throw overflowError();
+    // Lines of one event are joined by a newline.
+    eventBytes += utf8Bytes(data) + (eventData.length > 0 ? 1 : 0);
+    if (eventBytes > maxResponseBytes) throw overflowError();
     eventData.push(data);
   };
 
@@ -106,13 +113,17 @@ export async function collectStreamedResponse(
     while (end !== -1) {
       const line = partialLine + text.slice(start, end);
       partialLine = "";
+      partialBytes = 0;
       handleLine(line);
       if (result) return true;
       start = end + 1;
       end = text.indexOf("\n", start);
     }
-    partialLine += text.slice(start);
-    if (partialLine.length > maxRetainedChars) throw overflowError();
+    const rest = text.slice(start);
+    partialLine += rest;
+    partialBytes += utf8Bytes(rest);
+    // `handleLine` applies the exact limit once the line is complete.
+    if (partialBytes > maxResponseBytes + LINE_FRAMING_BYTES) throw overflowError();
     return false;
   };
 
@@ -131,7 +142,9 @@ export async function collectStreamedResponse(
   // The final event normally repeats the whole output; rebuild it when it does not.
   if ((!Array.isArray(result.output) || result.output.length === 0) && finishedItems.length > 0) {
     finishedItems.sort((left, right) => left.index - right.index);
-    return { ...result, output: finishedItems.map(({ item }) => item) };
+    const rebuilt = { ...result, output: finishedItems.map(({ item }) => item) };
+    if (utf8Bytes(JSON.stringify(rebuilt)) > maxResponseBytes) throw overflowError();
+    return rebuilt;
   }
   return result;
 }

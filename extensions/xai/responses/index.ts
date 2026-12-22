@@ -224,7 +224,7 @@ export async function postXaiJson(
 
     if (streaming && isEventStream(response)) {
       return await collectStreamedResponse(response, {
-        maxRetainedChars: maxResponseBytes,
+        maxResponseBytes,
         maxTotalBytes: XAI_STREAM_MAX_TOTAL_BYTES,
         signal: abort.signal,
         overflowError,
