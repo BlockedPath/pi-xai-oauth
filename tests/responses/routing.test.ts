@@ -454,6 +454,47 @@ describe("Responses routing and protected metadata", () => {
     expect(direct.message).not.toContain("RAW_SECRET");
   });
 
+  it.each([
+    [
+      XAI_CLI_RESPONSES_URL,
+      "xAI API error: Responses failed with status 402. The xAI account is out of credits, or its plan does not include this model. Try another model, or check /xai-usage.",
+    ],
+    [
+      XAI_RESPONSES_URL,
+      "xAI API error: Responses failed with status 402. The xAI account is out of credits, or its plan does not include the public API. To use a Grok subscription, run /login xai-auth and select an xai-auth model.",
+    ],
+    [
+      "https://api.x.ai/v1/images/generations",
+      "xAI API error: image generation failed with status 402. The xAI account is out of credits, or its plan does not include this request.",
+    ],
+  ])("explains a 402 from %s without reflecting the body", async (url, message) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({ code: "personal-team-blocked:spending-limit", error: "RAW_402_SECRET" }, 402),
+      ),
+    );
+    const error = await postXaiJson("OAUTH_TOKEN_SECRET", url, {}).catch((value) => value as any);
+    expect(error).toMatchObject({ code: "http", status: 402 });
+    expect(error.message).toBe(message);
+  });
+
+  it("explains a 402 in chat after one attempt", async () => {
+    const refused = vi.fn(async () =>
+      jsonResponse({ code: "personal-team-blocked:spending-limit", error: "RAW_402_SECRET" }, 402),
+    );
+    vi.stubGlobal("fetch", refused);
+    const result = await streamSimpleXaiResponses(
+      TEST_MODEL,
+      { messages: [{ role: "user", content: "hello", timestamp: 1 }] } as any,
+      { apiKey: "oauth-token", sessionId: "session", maxRetries: 5 } as any,
+    ).result();
+    expect(refused).toHaveBeenCalledTimes(1);
+    expect(result.errorMessage).toBe(
+      "xAI API error: Responses failed with status 402. The xAI account is out of credits, or its plan does not include this model. Try another model, or check /xai-usage.",
+    );
+  });
+
   it("surfaces encrypted reasoning mismatch guidance for streaming with one attempt", async () => {
     const mismatchFetch = vi.fn(async () =>
       new Response(

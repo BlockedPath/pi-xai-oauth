@@ -251,7 +251,8 @@ export function registerCustomXaiTools(pi: ExtensionAPI) {
           }, signal);
         } catch (error) {
           const status = statusFromError(error);
-          return xaiToolError(`xAI API Error${status ? ` ${status}` : ""}: ${messageFromError(error)}`, {
+          const alternative = status === 402 ? " xai_deep_research does web/X research with the active model instead." : "";
+          return xaiToolError(`xAI API Error${status ? ` ${status}` : ""}: ${messageFromError(error)}${alternative}`, {
             error: true,
             status,
             agents_used: 0,

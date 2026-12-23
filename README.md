@@ -890,6 +890,14 @@ Then, in the pi TUI:
 
 To request a fresh grant, [decline credential reuse](#re-authenticating) when prompted.
 
+### `402 "You have run out of credits or need a Grok subscription"`
+
+xAI sends this error when credits run out, and also when your plan does not include the model or API route. It can appear while your subscription still has usage left.
+
+- **Chat with Pi's built-in `xai` provider:** it calls the public `api.x.ai` API, which some subscriptions do not include. Run `/login xai-auth`, then select an `xai-auth` model with `/model`. That provider uses the subscription session route.
+- **`xai_multi_agent`:** your plan may not include the multi-agent model. Use `xai_deep_research`, which does web/X research with the active model.
+- **Any other `xai-auth` model or tool:** check `/xai-usage`, or try another model.
+
 ### "No microphone recorder was found" or "recorded only silence"
 
 `/xai-voice` needs a system recorder: on Linux install PipeWire (`pw-record`), PulseAudio utilities (`parec`), ALSA utilities (`arecord`), or SoX; on macOS install SoX or FFmpeg with Homebrew; elsewhere put `sox` on `PATH`. When a recorder exists but cannot open the microphone, the error lists each recorder's first diagnostic line.
