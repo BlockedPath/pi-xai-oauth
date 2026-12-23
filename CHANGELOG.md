@@ -17,6 +17,7 @@ Dates below are npm publication dates. The earliest rapid-release series is grou
 - Setup finds `pi` on Windows, replaces `settings.json` atomically, keeping its symlink, mode and owner, and lists the current tools and voice commands (#304).
 - The redirect guard for xAI streams is reused instead of wrapped again, and still protects new streams after another extension replaces `fetch` (#305).
 - `xai_generate_image` omits returned image URLs that are not plain, well-formed HTTPS. `xai_multi_agent` uses a model the account has whose ID or name says it is multi-agent, or explains that there is none without sending a request (#306).
+- A 402 from xAI now says the account is out of credits or its plan does not include the model or route, and what to try instead, rather than only "failed with status 402".
 
 ### Changed
 

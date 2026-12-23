@@ -330,6 +330,18 @@ function routeLabel(routeKind: XaiHttpRouteKind): string {
 }
 
 /**
+ * Fixed guidance for HTTP 402. xAI sends the same status and text when credits
+ * run out and when the plan excludes the model or route, so name both causes.
+ */
+function paymentRequiredGuidance(routeKind: XaiHttpRouteKind): string {
+  if (routeKind === "responses-proxy")
+    return ". The xAI account is out of credits, or its plan does not include this model. Try another model, or check /xai-usage.";
+  if (routeKind === "responses-direct")
+    return ". The xAI account is out of credits, or its plan does not include the public API. To use a Grok subscription, run /login xai-auth and select an xai-auth model.";
+  return ". The xAI account is out of credits, or its plan does not include this request.";
+}
+
+/**
  * Return stable transport text without reflecting raw upstream response bodies.
  *
  * An explicit numeric status takes precedence over one parsed from `detail`.
@@ -369,7 +381,9 @@ export function safeXaiTransportErrorMessage(
     return `xAI proxy rejected ${XAI_CLIENT_IDENTIFIER}'s reviewed client/version contract${statusText}. Update ${XAI_CLIENT_IDENTIFIER}; if already current, open a compatibility issue with the HTTP status only. Last reviewed Grok Build revision: ${XAI_GROK_BUILD_REVIEWED_REVISION}.`;
   }
   const statusText = resolvedStatus ? ` with status ${resolvedStatus}` : "";
-  return `xAI API error: ${routeLabel(routeKind)} failed${statusText}`;
+  const guidance =
+    resolvedStatus === 402 ? paymentRequiredGuidance(routeKind) : "";
+  return `xAI API error: ${routeLabel(routeKind)} failed${statusText}${guidance}`;
 }
 
 /** HTTP error carrying only stable route/status classification. */

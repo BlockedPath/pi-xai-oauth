@@ -468,6 +468,21 @@ describe("custom xAI tools", () => {
     await run("xai_multi_agent", { query: "latest" }, BUILTIN_XAI_TEST_MODEL);
     expect(requests.at(-1)?.body.model).toBe("grok-4.20-multi-agent-0309");
   });
+  it.each([
+    ["xai_multi_agent", { query: "latest" }, true],
+    ["xai_deep_research", { topic: "latest" }, false],
+  ] as const)("explains a 402 from %s", async (name, params, suggestsDeepResearch) => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ error: "RAW_402_SECRET" }, 402)));
+    setXaiNetworkToolActive(h.api, BUILTIN_XAI_TEST_MODEL, name, true);
+    const result = await h.tools
+      .get(name)
+      .execute("call", params, undefined, () => {}, authContext(BUILTIN_XAI_TEST_MODEL));
+    const text = result.content[0].text;
+    expect(text).toMatch(/out of credits, or its plan does not include this model/);
+    expect(text.includes("xai_deep_research")).toBe(suggestsDeepResearch);
+    expect(text).not.toContain("RAW_402_SECRET");
+    expect(result.details).toMatchObject({ error: true, status: 402 });
+  });
   it("omits generated image URLs that are not plain HTTPS", async () => {
     const good = "https://img.example.test/a.png?sig=abc";
     const bad = [
